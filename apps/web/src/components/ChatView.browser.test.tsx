@@ -41,6 +41,14 @@ import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
+import { draftSendGroup } from "~/lib/draftThreadGroup";
+import { readEnvironmentThreadGroupsEnabled, readThreadShell } from "~/state/entities";
+import { CLOSED_THREAD_FIND, useThreadFindStore } from "./chat/threadFindStore";
+import {
+  readThreadGroupsDisplayEnabled,
+  setThreadGroupsDisplayEnabled,
+} from "~/threadGroupsDisplayStore";
+import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -160,6 +168,160 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
+vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
+  ...(await original()),
+  trackRpcRequestSent: () => {},
+}));
+
+it("hides sidebar groups without losing the current group name on a draft send", async () => {
+  const group = { id: "group-1", name: "Renamed" };
+  const thread = { ...threadWithHistory("grouped", 1), group };
+  using _environment = installFakeEnvironment([thread], {
+    settings: { threadGroupsEnabled: true },
+  });
+  await page.viewport(1400, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const shell = () => readThreadShell(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  try {
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    expect(shell()?.group).toEqual(group);
+    await page.getByRole("button", { name: "Hide thread groups" }).click();
+    await expect.element(page.getByRole("button", { name: "Show thread groups" })).toBeVisible();
+    expect(shell()).toMatchObject({ id: thread.id });
+    expect(shell()?.group).toBeUndefined();
+    expect(readEnvironmentThreadGroupsEnabled(ENVIRONMENT_ID)).toBe(false);
+    expect(draftSendGroup({ ...group, name: "Old" }, ENVIRONMENT_ID)).toEqual(group);
+    await page.getByRole("button", { name: "Show thread groups" }).click();
+    expect(shell()?.group).toEqual(group);
+  } finally {
+    setThreadGroupsDisplayEnabled(true);
+  }
+});
+
+it("reserves Cmd+G for visible groups outside Find, dialogs and terminals", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const thread = threadWithHistory("shortcut", 1);
+  using _environment = installFakeEnvironment([thread], {
+    settings: { threadGroupsEnabled: true },
+  });
+  await page.viewport(1400, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
+  await using controls = await render(
+    <>
+      <div role="dialog" data-slot="popover-popup" hidden />
+      <div data-terminal-owner="drawer">
+        <textarea aria-label="Terminal input" />
+      </div>
+      <button type="button">Outside</button>
+    </>,
+    { router: false },
+  );
+  const wrapper = _app.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+  try {
+    await userEvent.click(controls.getByRole("textbox", { name: "Terminal input" }));
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    expect(readThreadGroupsDisplayEnabled()).toBe(true);
+
+    await userEvent.click(controls.getByRole("button", { name: "Outside" }));
+
+    const modalPopup = document.createElement("div");
+    modalPopup.setAttribute("data-slot", "dialog-popup");
+    modalPopup.setAttribute("data-open", "");
+    document.body.append(modalPopup);
+    try {
+      await userEvent.keyboard("{Meta>}g{/Meta}");
+      expect(readThreadGroupsDisplayEnabled()).toBe(true);
+    } finally {
+      modalPopup.remove();
+    }
+
+    useThreadFindStore.setState({ ...CLOSED_THREAD_FIND, threadKey: "env:thread-1" });
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    expect(readThreadGroupsDisplayEnabled()).toBe(true);
+    useThreadFindStore.setState(CLOSED_THREAD_FIND);
+
+    await userEvent.keyboard("{Meta>}b{/Meta}");
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    expect(readThreadGroupsDisplayEnabled()).toBe(true);
+
+    await userEvent.keyboard("{Meta>}b{/Meta}");
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("expanded"));
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    await expect.element(page.getByRole("button", { name: "Show thread groups" })).toBeVisible();
+  } finally {
+    useThreadFindStore.setState(CLOSED_THREAD_FIND);
+    setThreadGroupsDisplayEnabled(true);
+    localStorage.removeItem("chat_thread_sidebar_open");
+  }
+});
+
+it.each(["project", "scratch", "pending task folder", "plain task folder", "worktree"])(
+  "gates status bar Git actions for a %s",
+  async (kind) => {
+    const thread = {
+      ...threadWithHistory(`git-gates-${kind.replaceAll(" ", "-")}`, 1),
+      worktreePath: kind !== "project" && kind !== "scratch" ? `/workspace/render/${kind}` : null,
+    };
+    using _folder =
+      kind === "plain task folder" || kind === "worktree"
+        ? answerRpc(WS_METHODS.workspaceTaskFolder, () =>
+            Effect.succeed({
+              taskFolder: {
+                root: `/workspace/render/${kind}`,
+                projectId: PROJECT_ID,
+                projectRoot: "/workspace/render",
+                anchor: "/workspace/render",
+                projectPath: thread.worktreePath,
+                projectIsWorktree: kind === "worktree",
+                repositories: [],
+              },
+            }),
+          )
+        : undefined;
+    using _environment = installFakeEnvironment(
+      [thread],
+      kind === "scratch" ? { scratchWorkspaceRoot: "/workspace/render" } : {},
+    );
+    await page.viewport(1400, 900);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    await page.getByRole("button", { name: "Quick actions" }).click();
+    const git = page.getByRole("menuitem", { name: "Git actions" });
+    if (kind === "project" || kind === "worktree") {
+      await expect.element(git).toBeVisible();
+    } else {
+      await expect.element(git).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: /^Branch:/ })).not.toBeInTheDocument();
+    }
+  },
+);
+
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -171,6 +333,10 @@ it("a new draft does not load its reserved thread before the server lists it", a
 
   await using _app = await openApp(`/draft/${draftId}`);
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Quick actions" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Agents", exact: true }))
+    .not.toBeInTheDocument();
   // The shell snapshot has arrived once the sidebar lists the project, so the connection is up.
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
 

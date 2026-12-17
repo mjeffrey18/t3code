@@ -17,6 +17,7 @@ export function useThreadDetailsWorkspaceGates(input: {
   const project = useProject(scopeProjectRef(input.environmentId, input.projectId));
   const serverConfig = useServerConfigs().get(input.environmentId);
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
+  const needsTaskFolderCheck = input.isServerThread && input.worktreePath !== null;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
     // Asked whatever the project tracks now: a thread keeps its task folder when that changes.
@@ -27,12 +28,16 @@ export function useThreadDetailsWorkspaceGates(input: {
         })
       : null,
   );
+  const taskFolderResolved = !needsTaskFolderCheck || taskFolderQuery.isSuccess;
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
-  // A task folder's plain project directory can sit inside someone else's repository.
-  const folderIsRepo = input.isGitRepo && taskFolder?.projectIsWorktree !== false;
+  // A task folder's plain project directory can sit inside someone else's repository;
+  // withhold Git until the task-folder check resolves so an enclosing repo never flashes.
+  const folderIsRepo =
+    taskFolderResolved && input.isGitRepo && taskFolder?.projectIsWorktree !== false;
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
+    taskFolderResolved &&
     input.gitCwd !== null &&
     serverConfig !== undefined &&
     project !== null &&

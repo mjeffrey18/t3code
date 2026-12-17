@@ -13416,5 +13416,6 @@
   "27b86edb410ed27b": "Show thread groups",
   "a8481f463b42b340": ["Hide thread groups (", ["shortcut"], ")"],
   "94df7b18eb4600ce": ["Show thread groups (", ["shortcut"], ")"],
-  "42b53529338ff862": "Use bottom status bar"
+  "42b53529338ff862": "Use bottom status bar",
+  "661de58142f3222f": "Git actions"
 }

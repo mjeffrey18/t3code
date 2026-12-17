@@ -55,9 +55,14 @@ export function ThreadDetailsItemsMenuItems() {
       <MenuSeparator />
       <MenuItem
         disabled={
-          isDefaultThreadDetailsVisibility(visibility) && isDefaultThreadDetailsOrder(order)
+          layoutMode === "bar" &&
+          isDefaultThreadDetailsVisibility(visibility) &&
+          isDefaultThreadDetailsOrder(order)
         }
-        onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
+        onClick={() => {
+          setThreadDetailsLayoutMode("bar");
+          updateClientSettings(RESET_THREAD_DETAILS_ITEMS);
+        }}
       >
         <T>Reset to default</T>
       </MenuItem>

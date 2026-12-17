@@ -629,8 +629,13 @@ export function useEnvironmentSupportsReviewFileGroups(environmentId: Environmen
 /** Whether the environment's Labs → Thread groups setting is on. */
 export function readEnvironmentThreadGroupsEnabled(environmentId: EnvironmentId): boolean {
 const anyEnvironmentThreadGroupsEnabledAtom = Atom.make((get): boolean => {
-  for (const config of get(environmentServerConfigsAtom).values()) {
-    if (config.settings.threadGroupsEnabled === true) return true;
+  for (const presentation of get(environmentPresentations.presentationsAtom).values()) {
+    if (
+      isConnectedWithConfig(presentation) &&
+      presentation.serverConfig?.settings.threadGroupsEnabled === true
+    ) {
+      return true;
+    }
   }
   return false;
 }).pipe(Atom.withLabel("web-any-environment-thread-groups-enabled"));
@@ -650,37 +655,17 @@ export function readEnvironmentThreadGroupsEnabled(environmentId: EnvironmentId)
   );
 }
 
-export function findUnstrippedThreadGroupById(
-  groupId: string,
-  input: {
-    readonly environmentIds: Iterable<EnvironmentId>;
-    readonly isServerEnabled: (environmentId: EnvironmentId) => boolean;
-    readonly readThreads: (
-      environmentId: EnvironmentId,
-    ) => ReadonlyArray<Pick<OrchestrationV2ThreadShell, "group">> | undefined;
-  },
-): ThreadGroup | null {
-  for (const environmentId of input.environmentIds) {
-    if (!input.isServerEnabled(environmentId)) continue;
-    const threads = input.readThreads(environmentId);
-    if (!threads) continue;
-    const group = threads.find((thread) => thread.group?.id === groupId)?.group;
+// A hidden sidebar group can be renamed before its draft sends.
+export function readUnstrippedThreadGroupById(groupId: string): ThreadGroup | null {
+  for (const environmentId of enabledEnvironmentIds(
+    appAtomRegistry.get(environmentCatalog.catalogValueAtom),
+  )) {
+    if (!readServerEnvironmentThreadGroupsEnabled(environmentId)) continue;
+    const snapshot = appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId));
+    const group = snapshot?.threads.find((thread) => thread.group?.id === groupId)?.group;
     if (group) return group;
   }
   return null;
-}
-
-/**
- * Looks up a thread group from unstripped shell snapshots across enabled environments whose server
- * Thread groups setting is on, so hidden sidebar groups still resolve their latest renamed label.
- */
-export function readUnstrippedThreadGroupById(groupId: string): ThreadGroup | null {
-  return findUnstrippedThreadGroupById(groupId, {
-    environmentIds: enabledEnvironmentIds(appAtomRegistry.get(environmentCatalog.catalogValueAtom)),
-    isServerEnabled: readServerEnvironmentThreadGroupsEnabled,
-    readThreads: (environmentId) =>
-      appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId))?.threads,
-  });
 }
 
 export function readAnyEnvironmentThreadGroupsEnabled(): boolean {

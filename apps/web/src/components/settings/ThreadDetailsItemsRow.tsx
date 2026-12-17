@@ -2,6 +2,10 @@ import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
+import {
+  setThreadDetailsLayoutMode,
+  useThreadDetailsLayoutMode,
+} from "../../threadDetailsLayoutStore";
 import { ThreadDetailsItemsMenuItems } from "../chat/ThreadDetailsItemsMenu";
 import {
   isDefaultThreadDetailsOrder,
@@ -19,6 +23,7 @@ import { useSearchableSetting } from "./settingsSearch";
 export function ThreadDetailsItemsRow() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
+  const layoutMode = useThreadDetailsLayoutMode();
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const enabled = THREAD_DETAILS_ITEMS.filter((item) => visibility[item.id]).length;
@@ -27,11 +32,15 @@ export function ThreadDetailsItemsRow() {
       {...searchableSetting("thread-details-items")}
       description={gt`Choose what the thread details card shows. On the card, right-click for this list or drag an item to move it.`}
       resetAction={
+        layoutMode === "bar" &&
         isDefaultThreadDetailsVisibility(visibility) &&
         isDefaultThreadDetailsOrder(order) ? null : (
           <SettingResetButton
             ariaLabel={gt`Reset thread details to default`}
-            onClick={() => updateClientSettings(RESET_THREAD_DETAILS_ITEMS)}
+            onClick={() => {
+              setThreadDetailsLayoutMode("bar");
+              updateClientSettings(RESET_THREAD_DETAILS_ITEMS);
+            }}
           />
         )
       }

@@ -473,7 +473,7 @@ it("names the Changes row's line counts in words for screen readers", async () =
     workingTree: { insertions: 84, deletions: 2 },
   });
 
-  await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  await using _screen = await render(<Panel fixture={fixture} worktreePath={null} isGitRepo />);
 
   const changes = page.getByRole("button", { name: /^Changes/ });
   await expect.element(changes).toHaveAccessibleName(/84 additions, 2 deletions/);

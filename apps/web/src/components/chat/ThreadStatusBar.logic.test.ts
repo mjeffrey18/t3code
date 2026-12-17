@@ -77,6 +77,46 @@ describe("ThreadStatusBar.logic", () => {
     expect(countActiveThreadWork({ isWorking: false, activeSubagentCount: 0 })).toBe(0);
   });
 
+  it("deduplicates app-owned delegated pending tasks by childThreadId and projected subagent id", () => {
+    const delegatedChild = ThreadId.make("child-delegated");
+    const pendingOnlyChild = ThreadId.make("child-pending-only");
+    const nodeDelegated = NodeId.make("node-delegated");
+    const nodeAppOwnedNoChild = NodeId.make("node-app-owned-no-child");
+
+    const count = countActiveSubagents({
+      projectedSubagents: [
+        {
+          id: nodeDelegated,
+          childThreadId: delegatedChild,
+          remoteChild: undefined,
+          nativeTaskRef: null,
+          status: "running",
+          workflow: undefined,
+        },
+        {
+          id: nodeAppOwnedNoChild,
+          childThreadId: null,
+          remoteChild: undefined,
+          nativeTaskRef: null,
+          status: "running",
+          workflow: undefined,
+        },
+      ],
+      pendingSubagentTasks: [
+        { taskId: nodeDelegated, childThreadId: delegatedChild },
+        { taskId: nodeAppOwnedNoChild, childThreadId: undefined },
+        { taskId: "pending-distinct-child", childThreadId: pendingOnlyChild },
+      ],
+      childSubagentShells: [
+        { id: delegatedChild, activityRunStatus: "running", status: "running" },
+      ],
+      reopenedRemoteTaskIds: new Set(),
+    });
+
+    expect(count).toBe(3);
+    expect(countActiveThreadWork({ isWorking: true, activeSubagentCount: count })).toBe(4);
+  });
+
   it("uses runningSubagentCount as a floor when projection details have not loaded yet", () => {
     expect(
       countActiveSubagents({

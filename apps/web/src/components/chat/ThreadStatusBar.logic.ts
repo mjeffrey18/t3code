@@ -24,7 +24,10 @@ export interface ActiveSubagentCountInput {
     >
   >;
   readonly pendingSubagentTasks: ReadonlyArray<
-    Pick<OrchestrationV2PendingBackgroundTask, "taskId">
+    Pick<
+      Extract<OrchestrationV2PendingBackgroundTask, { kind: "subagent" }>,
+      "taskId" | "childThreadId"
+    >
   >;
   readonly childSubagentShells: ReadonlyArray<
     Pick<OrchestrationV2ThreadShell, "id" | "activityRunStatus" | "status">
@@ -44,6 +47,7 @@ export function countActiveSubagents(input: ActiveSubagentCountInput): number {
   );
 
   for (const subagent of input.projectedSubagents) {
+    knownTaskIds.add(subagent.id);
     if (subagent.childThreadId !== null) knownChildThreadIds.add(subagent.childThreadId);
     if (subagent.nativeTaskRef?.nativeId) knownTaskIds.add(subagent.nativeTaskRef.nativeId);
     const workflowAgents = subagent.workflow?.agents ?? [];
@@ -80,6 +84,12 @@ export function countActiveSubagents(input: ActiveSubagentCountInput): number {
   }
 
   for (const task of input.pendingSubagentTasks) {
+    if (task.childThreadId != null) {
+      if (!knownChildThreadIds.has(task.childThreadId)) {
+        activeKeys.add(`thread:${task.childThreadId}`);
+      }
+      continue;
+    }
     if (!knownTaskIds.has(task.taskId)) {
       activeKeys.add(`task:${task.taskId}`);
     }

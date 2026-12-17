@@ -100,7 +100,14 @@ export function createEffectiveThreadGroupsEnabledAtom(
 
 const effectiveThreadGroupsEnabledAtom = createEffectiveThreadGroupsEnabledAtom(
   serverEnvironment.threadGroupsEnabledAtom,
+const effectiveThreadGroupsEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.threadGroupsEnabledAtom(environmentId)) &&
+      get(threadGroupsDisplayEnabledAtom),
+  ).pipe(Atom.withLabel(`web-thread-groups-effective:${environmentId}`)),
 );
+
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,

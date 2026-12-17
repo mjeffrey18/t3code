@@ -42,6 +42,7 @@ import {
 import { useClientSettings } from "../../hooks/useSettings";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
 import { useThreadDiscoveredPorts } from "../../portDiscoveryState";
 import { useQuietThreadShell } from "../../state/entities";
@@ -105,17 +106,19 @@ const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
 ).pipe(Atom.withLabel("thread-status-bar:machine-load:idle"));
 
-function subscribeDocumentVisibility(onStoreChange: () => void): () => void {
-  if (typeof document === "undefined") return () => {};
-  document.addEventListener("visibilitychange", onStoreChange);
-  return () => document.removeEventListener("visibilitychange", onStoreChange);
-}
-
-function readDocumentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState !== "hidden";
-}
-
 const readServerDocumentVisible = () => true;
+
+function useOwnerDocumentVisible(): boolean {
+  const ownerDocument = useOwnerWindow().document;
+  return useSyncExternalStore(
+    (onStoreChange) => {
+      ownerDocument.addEventListener("visibilitychange", onStoreChange);
+      return () => ownerDocument.removeEventListener("visibilitychange", onStoreChange);
+    },
+    () => ownerDocument.visibilityState !== "hidden",
+    readServerDocumentVisible,
+  );
+}
 
 const toneTextClass = (tone: UsageTone) =>
   tone === "error"
@@ -151,7 +154,7 @@ function StatusBarEnvironmentSegment({
         render={
           <button
             type="button"
-            className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-0")}
+            className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-9 shrink")}
             aria-label={gt`Environment: ${{ label }}`}
           >
             <span
@@ -219,7 +222,7 @@ function StatusBarDiffStatsSegment({
     selectThreadBranchBaseRef(state, activeThreadRef),
   );
   const { canReadFiles } = useFilesystemReadAccess(environmentId, messages);
-  const isRepo = gitStatus?.isRepo ?? true;
+  const isRepo = gitStatus?.isRepo === true;
   const changesStatusRevision = branchChangesStatusRevision(gitStatus) ?? null;
   const changesPreview = useEnvironmentQuery(
     isRepo && canReadFiles && changesStatusRevision !== null
@@ -245,9 +248,10 @@ function StatusBarDiffStatsSegment({
     gitStatus,
     changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
   );
-  const insertions = resolvedChangesTotals?.insertions ?? 0;
-  const deletions = resolvedChangesTotals?.deletions ?? 0;
-  const breakdown = resolvedChangesTotals?.breakdown ?? null;
+  if (resolvedChangesTotals === null) return null;
+  const insertions = resolvedChangesTotals.insertions;
+  const deletions = resolvedChangesTotals.deletions;
+  const breakdown = resolvedChangesTotals.breakdown;
   if (draftId !== undefined && insertions === 0 && deletions === 0) return null;
 
   return (
@@ -293,30 +297,25 @@ function StatusBarGitSegment({
   props,
   activeThreadRef,
   folderIsRepo,
-  offersGit,
-  tracksFolders,
-  taskFolder,
+  showBranchAndDiff,
+  showGitActions,
   branchToolbarProps,
+  popoverOpen,
+  onPopoverOpenChange,
 }: {
   readonly props: ThreadStatusBarProps;
   readonly activeThreadRef: ScopedThreadRef;
   readonly folderIsRepo: boolean;
-  readonly offersGit: boolean;
-  readonly tracksFolders: boolean;
-  readonly taskFolder: unknown | null;
+  readonly showBranchAndDiff: boolean;
+  readonly showGitActions: boolean;
   readonly branchToolbarProps: Omit<
     ComponentProps<typeof BranchToolbar>,
     "layout" | "panelSection" | "showGitControls"
   >;
+  readonly popoverOpen: boolean;
+  readonly onPopoverOpenChange: (open: boolean) => void;
 }) {
   const gt = useGT();
-  const { showBranchAndDiff, showGitActions } = resolveStatusBarGitVisibility({
-    offersGit,
-    folderIsRepo,
-    tracksFolders,
-    taskFolder,
-    activeProjectName: props.activeProjectName,
-  });
   const serverThread = useQuietThreadShell(activeThreadRef);
   const draftThread = useComposerDraftStore((store) =>
     props.draftId
@@ -350,7 +349,7 @@ function StatusBarGitSegment({
 
   if (!showBranchAndDiff && gitActionsControl !== null) {
     return (
-      <Popover>
+      <Popover open={popoverOpen} onOpenChange={onPopoverOpenChange}>
         <PopoverTrigger
           render={
             <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Git actions`}>
@@ -381,23 +380,28 @@ function StatusBarGitSegment({
     hasServerThread: serverThread !== null,
     draftThreadEnvMode: draftThread?.envMode,
   });
-  const branchName =
-    resolveBranchToolbarValue({
-      envMode: effectiveEnvMode,
-      activeWorktreePath,
-      activeThreadBranch,
-      currentGitBranch: gitStatus?.isRepo ? gitStatus.refName : undefined,
-    }) ?? gt`Detached HEAD`;
+  const resolvedBranch = resolveBranchToolbarValue({
+    envMode: effectiveEnvMode,
+    activeWorktreePath,
+    activeThreadBranch,
+    currentGitBranch: gitStatus?.isRepo ? gitStatus.refName : undefined,
+  });
+  const isConfirmedDetachedHead = gitStatus?.isRepo === true && gitStatus.refName === null;
+  const branchName = resolvedBranch ?? (isConfirmedDetachedHead ? gt`Detached HEAD` : gt`Branch`);
+  const branchAriaLabel =
+    resolvedBranch !== null || isConfirmedDetachedHead
+      ? gt`Branch: ${{ branch: branchName }}`
+      : gt`Branch`;
 
   return (
     <>
-      <Popover>
+      <Popover open={popoverOpen} onOpenChange={onPopoverOpenChange}>
         <PopoverTrigger
           render={
             <button
               type="button"
-              className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-0 shrink")}
-              aria-label={gt`Branch: ${{ branch: branchName }}`}
+              className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-6 shrink")}
+              aria-label={branchAriaLabel}
             >
               <GitBranchIcon aria-hidden className="size-3 shrink-0" />
               <span className="max-w-28 truncate @xl/status-bar:max-w-44">{branchName}</span>
@@ -479,7 +483,7 @@ function StatusBarPullRequestSegment({
           render={
             <button
               type="button"
-              className={STATUS_BAR_BUTTON_CLASS}
+              className={cn(STATUS_BAR_BUTTON_CLASS, "hidden @md/status-bar:inline-flex")}
               aria-label={gt`Pull requests: #${{ number: displayed.number }} and ${{ count: extraCount }} more`}
             >
               <PrIcon aria-hidden className={cn("size-3 shrink-0", prColorClass)} />
@@ -507,7 +511,7 @@ function StatusBarPullRequestSegment({
         render={
           <button
             type="button"
-            className={STATUS_BAR_BUTTON_CLASS}
+            className={cn(STATUS_BAR_BUTTON_CLASS, "hidden @md/status-bar:inline-flex")}
             onClick={(event) => void openPrLink(event, prUrl)}
             onAuxClick={(event) => void openPrLink(event, prUrl)}
             aria-label={prTooltip}
@@ -545,11 +549,14 @@ function StatusBarWorkingSegment({
         render={
           <button
             type="button"
-            className={STATUS_BAR_BUTTON_CLASS}
+            className={cn(STATUS_BAR_BUTTON_CLASS, "hidden @sm/status-bar:inline-flex")}
             aria-label={gt`${{ count: workingCount }} working`}
           >
             <Spinner size="xs" aria-hidden />
-            <span className="tabular-nums text-foreground/85">
+            <span className="tabular-nums text-foreground/85 @xl/status-bar:hidden">
+              {workingCount}
+            </span>
+            <span className="hidden tabular-nums text-foreground/85 @xl/status-bar:inline">
               {gt`${{ count: workingCount }} working`}
             </span>
           </button>
@@ -579,13 +586,22 @@ function StatusBarWorkingSegment({
   );
 }
 
-function StatusBarQuickActionsButton({ props }: { readonly props: ThreadStatusBarProps }) {
+function StatusBarQuickActionsButton({
+  props,
+  showGitActions,
+  onOpenGitActions,
+}: {
+  readonly props: ThreadStatusBarProps;
+  readonly showGitActions: boolean;
+  readonly onOpenGitActions: () => void;
+}) {
   const gt = useGT();
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts !== undefined ? props.gitCwd : null,
   );
   const showScripts = props.activeProjectScripts !== undefined;
+  const canOpenGitActions = showGitActions && props.gitCwd !== null;
 
   return (
     <Menu
@@ -629,7 +645,18 @@ function StatusBarQuickActionsButton({ props }: { readonly props: ThreadStatusBa
             />
           </>
         ) : null}
-        {props.showOpenInPicker || showScripts ? <MenuSeparator /> : null}
+        {canOpenGitActions ? (
+          <>
+            {props.showOpenInPicker || showScripts ? <MenuSeparator /> : null}
+            <MenuItem onClick={onOpenGitActions}>
+              <GitBranchIcon aria-hidden />
+              <MenuItemLabel>
+                <T>Git actions</T>
+              </MenuItemLabel>
+            </MenuItem>
+          </>
+        ) : null}
+        {props.showOpenInPicker || showScripts || canOpenGitActions ? <MenuSeparator /> : null}
         <MenuItem onClick={props.onOpenThreadDetailsPopover}>
           <SquareMenuIcon aria-hidden />
           <MenuItemLabel>
@@ -693,11 +720,7 @@ function StatusBarContextSegment({
 function StatusBarMachineLoadSegment({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const hiddenThread = use(HiddenThreadContext);
-  const documentVisible = useSyncExternalStore(
-    subscribeDocumentVisibility,
-    readDocumentVisible,
-    readServerDocumentVisible,
-  );
+  const documentVisible = useOwnerDocumentVisible();
   const pollingActive = !hiddenThread && documentVisible;
   const result = useAtomValue(
     pollingActive
@@ -776,7 +799,11 @@ function StatusBarAgentsSegment({
     <Popover>
       <PopoverTrigger
         render={
-          <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Agents`}>
+          <button
+            type="button"
+            className={cn(STATUS_BAR_BUTTON_CLASS, "hidden @sm/status-bar:inline-flex")}
+            aria-label={gt`Agents`}
+          >
             <BotIcon aria-hidden className="size-3 shrink-0" />
             <span className="hidden @lg/status-bar:inline">
               <T>Agents</T>
@@ -818,11 +845,14 @@ function StatusBarServersSegment({
         render={
           <button
             type="button"
-            className={STATUS_BAR_BUTTON_CLASS}
+            className={cn(STATUS_BAR_BUTTON_CLASS, "hidden @sm/status-bar:inline-flex")}
             aria-label={gt`${{ count: servers.length }} running`}
           >
             <GlobeIcon aria-hidden className="size-3 shrink-0 text-success" />
-            <span className="tabular-nums">{gt`${{ count: servers.length }} running`}</span>
+            <span className="tabular-nums @xl/status-bar:hidden">{servers.length}</span>
+            <span className="hidden tabular-nums @xl/status-bar:inline">
+              {gt`${{ count: servers.length }} running`}
+            </span>
           </button>
         }
       />
@@ -835,6 +865,7 @@ function StatusBarServersSegment({
 
 export function ThreadStatusBar(props: ThreadStatusBarProps) {
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const [gitPopoverOpen, setGitPopoverOpen] = useState(false);
   const activeThreadRef = scopeThreadRef(props.environmentId, props.threadId);
   const { project, tracksFolders, taskFolder, folderIsRepo, offersGit } =
     useThreadDetailsWorkspaceGates({
@@ -845,6 +876,13 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
       gitCwd: props.gitCwd,
       isGitRepo: props.isGitRepo,
     });
+  const { showBranchAndDiff, showGitActions } = resolveStatusBarGitVisibility({
+    offersGit,
+    folderIsRepo,
+    tracksFolders,
+    taskFolder,
+    activeProjectName: props.activeProjectName,
+  });
 
   const branchToolbarProps = {
     environmentId: props.environmentId,
@@ -896,32 +934,39 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
         onContextMenu={handleContextMenu}
         className="@container/status-bar flex h-7 shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-background/95 px-2.5 text-xs select-none"
       >
-        <div className="flex min-w-0 items-center gap-1">
-          <StatusBarEnvironmentSegment props={props} branchToolbarProps={branchToolbarProps} />
-          <StatusBarGitSegment
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            <StatusBarEnvironmentSegment props={props} branchToolbarProps={branchToolbarProps} />
+            <StatusBarGitSegment
+              props={props}
+              activeThreadRef={activeThreadRef}
+              folderIsRepo={folderIsRepo}
+              showBranchAndDiff={showBranchAndDiff}
+              showGitActions={showGitActions}
+              branchToolbarProps={branchToolbarProps}
+              popoverOpen={gitPopoverOpen}
+              onPopoverOpenChange={setGitPopoverOpen}
+            />
+            <StatusBarPullRequestSegment
+              props={props}
+              activeThreadRef={activeThreadRef}
+              project={project}
+              offersGit={offersGit}
+              folderIsRepo={folderIsRepo}
+            />
+            <StatusBarWorkingSegment
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+              draftId={props.draftId}
+              isWorking={props.isWorking}
+              activeSubagentCount={props.activeSubagentCount}
+            />
+          </div>
+          <StatusBarQuickActionsButton
             props={props}
-            activeThreadRef={activeThreadRef}
-            folderIsRepo={folderIsRepo}
-            offersGit={offersGit}
-            tracksFolders={tracksFolders}
-            taskFolder={taskFolder}
-            branchToolbarProps={branchToolbarProps}
+            showGitActions={showGitActions}
+            onOpenGitActions={() => setGitPopoverOpen(true)}
           />
-          <StatusBarPullRequestSegment
-            props={props}
-            activeThreadRef={activeThreadRef}
-            project={project}
-            offersGit={offersGit}
-            folderIsRepo={folderIsRepo}
-          />
-          <StatusBarWorkingSegment
-            environmentId={props.environmentId}
-            threadId={props.threadId}
-            draftId={props.draftId}
-            isWorking={props.isWorking}
-            activeSubagentCount={props.activeSubagentCount}
-          />
-          <StatusBarQuickActionsButton props={props} />
         </div>
 
         <div className="flex shrink-0 items-center gap-1">

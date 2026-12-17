@@ -536,6 +536,8 @@ function routeThreadOnly(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
+  readonly excludedEnvironments: readonly string[];
+  readonly providerFilter: boolean;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
@@ -621,11 +623,15 @@ function useSidebarThreads(input: {
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()],
+      environmentIds: [...serverConfigs.keys()].filter(
+        (id) => !input.excludedEnvironments.includes(id),
+      ),
       scopedProjectKeys,
     }),
     expanded: settledShelfExpanded,
-    visibleCount: settledVisibleCount,
+    // Server counts have no provider dimension. Keep loaded pages without fetching
+    // the entire history to fill a filtered shelf.
+    visibleCount: input.providerFilter ? 0 : settledVisibleCount,
   });
   const shelves = deriveThreadListShelves({
     workingThreads,
@@ -637,8 +643,10 @@ function useSidebarThreads(input: {
     workingRouteThreadKey: routeRowThreadKey,
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
-    isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    isListedSettled: input.providerFilter ? () => true : olderSettledShelf.isListed,
+    unloadedSettledCount: input.providerFilter
+      ? 0
+      : olderSettledShelf.unloadedCount(partition.visibleThreads),
   });
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,
@@ -1249,6 +1257,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threads,
     environmentLabelById,
     providerEntriesByEnvironment,
+    delegatedUnderParent,
     () => {
       clearSelection();
       scrollSidebarToTop(sidebarContentRef.current);
@@ -1526,6 +1535,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
+    excludedEnvironments: filters.excludedEnvironments,
+    providerFilter: filters.providerFilter,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -3975,7 +3986,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {filters.active ? (
+              {filters.active && settledCount === 0 ? (
                 <>
                   <span>
                     <T>No threads match these filters</T>

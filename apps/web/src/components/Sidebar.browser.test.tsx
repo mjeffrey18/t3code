@@ -53,6 +53,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { providerOptions } from "./sidebar/SidebarThreadFilters";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -1805,6 +1806,34 @@ describe("sidebar thread project name", () => {
   });
 });
 
+it("distinguishes providers that reuse IDs or names across machines", () => {
+  const entry = (id: string, name: string, driver: string) => ({
+    instanceId: ProviderInstanceId.make(id),
+    driverKind: ProviderDriverKind.make(driver),
+    enabled: true,
+    displayName: name,
+    models: [],
+  });
+  const options = providerOptions(
+    new Map([
+      ["local", new Map([["work", entry("work", "Codex", "codex")]])],
+      [
+        "remote",
+        new Map([
+          ["work", entry("work", "Claude", "claudeAgent")],
+          ["other", entry("other", "Codex", "codex")],
+        ]),
+      ],
+    ]),
+    new Map([
+      ["local", "M01"],
+      ["remote", "A01"],
+    ]),
+    [],
+  );
+  expect([...options.values()].sort()).toEqual(["Claude", "Codex · A01", "Codex · M01"]);
+});
+
 it("intersects environment and provider filters and resets the sidebar", async () => {
   await using _viewport = await useDesktopViewport();
   using stack = new DisposableStack();
@@ -1834,6 +1863,7 @@ it("intersects environment and provider filters and resets the sidebar", async (
     row(local, "Review styles", "Claude"),
     row(remote, "Update fixtures", "Codex"),
     row(remote, "Check tests", "Claude"),
+    row(local, "Check layout", "Pi"),
   ]);
   vi.mocked(useThreadRouteTarget).mockReturnValue(null);
   vi.mocked(useHandleNewThread).mockReturnValue({
@@ -1855,17 +1885,44 @@ it("intersects environment and provider filters and resets the sidebar", async (
   const trigger = screen.getByRole("button", { name: "Filter threads" });
   await userEvent.click(trigger);
   const option = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
-  for (const name of ["M01", "A01", "Codex", "Claude"])
+  for (const name of ["M01", "A01", "Codex", "Claude", "Pi"])
     await expect.element(option(name)).toHaveAttribute("aria-checked", "true");
   await userEvent.click(option("A01"));
   await userEvent.click(option("Claude"));
+  await expect.element(trigger).toHaveAttribute("aria-pressed", "true");
   await expect.element(screen.getByText("Polish sidebar")).toBeVisible();
+  await expect.element(screen.getByText("Check layout")).toBeVisible();
+  expect(vi.mocked(shelfHooks.useOlderSettledShelf).mock.lastCall?.[0].visibleCount).toBe(0);
   for (const title of ["Review styles", "Update fixtures", "Check tests"])
     await expect.element(screen.getByText(title)).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await userEvent.click(trigger);
   await userEvent.click(option("Codex"));
+  await userEvent.click(option("Pi"));
   await expect.element(screen.getByText("No threads match these filters")).toBeVisible();
   await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
+  for (const title of [
+    "Check tests",
+    "Check layout",
+    "Polish sidebar",
+    "Review styles",
+    "Update fixtures",
+  ]) {
+    await expect.element(screen.getByText(title)).toBeVisible();
+  }
+  await expect.element(trigger).toHaveAttribute("aria-pressed", "false");
+  await userEvent.click(trigger);
+  await userEvent.click(option("A01"));
+  await userEvent.click(option("M01"));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+  await expect.element(trigger).toHaveFocus();
+  const search = screen.getByRole("combobox", { name: "Search threads" });
+  await userEvent.fill(search, "Check");
+  await userEvent.click(trigger);
+  await userEvent.click(option("Pi"));
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).toHaveValue("Check");
   await expect.element(screen.getByText("Check tests")).toBeVisible();
+  await expect.element(screen.getByText("Check layout")).not.toBeInTheDocument();
 });

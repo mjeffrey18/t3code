@@ -53,7 +53,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
-import { providerOptions } from "./sidebar/SidebarThreadFilters";
+import { SIDEBAR_FILTERS_KEY, providerOptions } from "./sidebar/SidebarThreadFilters";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -1841,6 +1841,12 @@ it("intersects environment and provider filters and resets the sidebar", async (
   style.textContent = appCss;
   document.head.append(style);
   stack.defer(() => style.remove());
+  const previousFilters = localStorage.getItem(SIDEBAR_FILTERS_KEY);
+  localStorage.removeItem(SIDEBAR_FILTERS_KEY);
+  stack.defer(() => {
+    if (previousFilters === null) localStorage.removeItem(SIDEBAR_FILTERS_KEY);
+    else localStorage.setItem(SIDEBAR_FILTERS_KEY, previousFilters);
+  });
   const local = project("frontend");
   const remote = { ...project("backend"), environmentId: EnvironmentId.make("remote") };
   const projects = [local, remote];
@@ -1875,14 +1881,27 @@ it("intersects environment and provider filters and resets the sidebar", async (
     routeDraftId: null,
     routeThreadRef: null,
   });
-  await using screen = await render(
+  const sidebar = (
     <SidebarProvider>
       <div className="flex w-72 min-w-0 flex-col overflow-hidden">
         <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
       </div>
-    </SidebarProvider>,
+    </SidebarProvider>
   );
+  {
+    await using initial = await render(sidebar);
+    await userEvent.click(initial.getByRole("button", { name: "Filter threads" }));
+    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "A01" }));
+    await userEvent.keyboard("{Escape}");
+  }
+  await using screen = await render(sidebar);
   const trigger = screen.getByRole("button", { name: /^Filter threads/ });
+  await expect.element(screen.getByText("Check tests")).not.toBeInTheDocument();
+  await userEvent.click(trigger);
+  await expect
+    .element(page.getByRole("menuitemcheckbox", { name: "A01" }))
+    .toHaveAttribute("aria-checked", "false");
+  await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
   await userEvent.click(trigger);
   const option = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
   for (const name of ["M01", "A01", "Codex", "Claude", "Pi"])

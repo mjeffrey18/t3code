@@ -7,7 +7,9 @@ import {
 import { T, useGT } from "gt-react";
 import { ListFilterIcon } from "lucide-react";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import { useState, useRef } from "react";
+import { useRef } from "react";
+import * as Schema from "effect/Schema";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 
 import {
   Menu,
@@ -23,7 +25,12 @@ import {
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 import type { SidebarProviderEntry } from "./SidebarThreadRow";
 
-type Filters = { environments: readonly string[]; providers: readonly string[] };
+const FilterSchema = Schema.Struct({
+  environments: Schema.Array(Schema.String),
+  providers: Schema.Array(Schema.String),
+});
+type Filters = typeof FilterSchema.Type;
+export const SIDEBAR_FILTERS_KEY = "t3code:custom:sidebar-filters:v1";
 const ALL: Filters = { environments: [], providers: [] };
 
 type Entries = ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>;
@@ -95,7 +102,7 @@ export function useSidebarThreadFilters(
   const gt = useGT();
   const trigger = useRef<HTMLButtonElement>(null);
 
-  const [excluded, setExcluded] = useState(ALL);
+  const [excluded, setExcluded] = useLocalStorage(SIDEBAR_FILTERS_KEY, ALL, FilterSchema);
   const pending = excluded.environments.length + excluded.providers.length > 0;
   function options() {
     const visible = filterVisibleThreadListThreads(threads, { delegatedUnderParent });

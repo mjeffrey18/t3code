@@ -1,0 +1,167 @@
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
+import {
+  isOrchestrationV2WorkActive,
+  worstHostPressureLevel,
+  type HostPressure,
+  type HostPressureLevel,
+  type HostResourcesSnapshot,
+  type NodeId,
+  type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
+
+import { percentOf, summarizeHostStorage } from "./ThreadDetailsMachineLoad.logic";
+import type { UsageTone } from "./ThreadDetailsUsage";
+
+export interface ActiveSubagentCountInput {
+  readonly projectedSubagents: ReadonlyArray<
+    Pick<
+      OrchestrationV2Subagent,
+      "id" | "childThreadId" | "remoteChild" | "nativeTaskRef" | "status" | "workflow"
+    >
+  >;
+  readonly pendingSubagentTasks: ReadonlyArray<
+    Pick<OrchestrationV2PendingBackgroundTask, "taskId">
+  >;
+  readonly childSubagentShells: ReadonlyArray<
+    Pick<OrchestrationV2ThreadShell, "id" | "activityRunStatus" | "status">
+  >;
+  readonly reopenedRemoteTaskIds: ReadonlySet<NodeId>;
+  readonly runningSubagentCount?: number | undefined;
+}
+
+/** Counts distinct active subagents across projection, shells, pending tasks, and reopened remote runs. */
+export function countActiveSubagents(input: ActiveSubagentCountInput): number {
+  const activeKeys = new Set<string>();
+  const knownChildThreadIds = new Set<ThreadId>();
+  const knownTaskIds = new Set<string>();
+  const coveredReopenedIds = new Set<NodeId>();
+  const activeShellIds = new Set(
+    input.childSubagentShells.filter(isSubagentShellActive).map((shell) => shell.id),
+  );
+
+  for (const subagent of input.projectedSubagents) {
+    if (subagent.childThreadId !== null) knownChildThreadIds.add(subagent.childThreadId);
+    if (subagent.nativeTaskRef?.nativeId) knownTaskIds.add(subagent.nativeTaskRef.nativeId);
+    const workflowAgents = subagent.workflow?.agents ?? [];
+    for (const agent of workflowAgents) {
+      if (agent.childThreadId != null) knownChildThreadIds.add(agent.childThreadId as ThreadId);
+    }
+
+    const shellActive =
+      (subagent.childThreadId !== null && activeShellIds.has(subagent.childThreadId)) ||
+      workflowAgents.some(
+        (agent) =>
+          agent.childThreadId != null && activeShellIds.has(agent.childThreadId as ThreadId),
+      );
+    const reopened = input.reopenedRemoteTaskIds.has(subagent.id);
+    if (reopened) coveredReopenedIds.add(subagent.id);
+
+    if (isOrchestrationV2WorkActive(subagent.status) || shellActive || reopened) {
+      const key =
+        subagent.childThreadId !== null
+          ? `thread:${subagent.childThreadId}`
+          : subagent.remoteChild !== undefined
+            ? `remote:${subagent.remoteChild.environmentId}:${subagent.remoteChild.threadId}`
+            : subagent.nativeTaskRef?.nativeId
+              ? `task:${subagent.nativeTaskRef.nativeId}`
+              : `node:${subagent.id}`;
+      activeKeys.add(key);
+    }
+  }
+
+  for (const shell of input.childSubagentShells) {
+    if (!knownChildThreadIds.has(shell.id) && activeShellIds.has(shell.id)) {
+      activeKeys.add(`thread:${shell.id}`);
+    }
+  }
+
+  for (const task of input.pendingSubagentTasks) {
+    if (!knownTaskIds.has(task.taskId)) {
+      activeKeys.add(`task:${task.taskId}`);
+    }
+  }
+
+  for (const reopenedId of input.reopenedRemoteTaskIds) {
+    if (!coveredReopenedIds.has(reopenedId)) {
+      activeKeys.add(`reopened:${reopenedId}`);
+    }
+  }
+
+  return Math.max(activeKeys.size, input.runningSubagentCount ?? 0);
+}
+
+export function countActiveThreadWork(input: {
+  readonly isWorking: boolean;
+  readonly activeSubagentCount: number;
+}): number {
+  return (input.isWorking ? 1 : 0) + Math.max(0, input.activeSubagentCount);
+}
+
+export function resolveStatusBarGitVisibility(input: {
+  readonly offersGit: boolean;
+  readonly folderIsRepo: boolean;
+  readonly tracksFolders: boolean;
+  readonly taskFolder: unknown | null;
+  readonly activeProjectName: string | undefined;
+}): {
+  readonly showBranchAndDiff: boolean;
+  readonly showGitActions: boolean;
+} {
+  const showBranchAndDiff = input.offersGit && input.folderIsRepo;
+  const showGitActions =
+    input.offersGit &&
+    input.activeProjectName !== undefined &&
+    (input.folderIsRepo || (!input.tracksFolders && input.taskFolder === null));
+  return { showBranchAndDiff, showGitActions };
+}
+
+export function resolveContextWindowPercent(
+  usage: Pick<ContextWindowSnapshot, "maxTokens" | "usedPercentage"> | null,
+): {
+  readonly percent: number;
+  readonly tone: UsageTone;
+} | null {
+  if (usage === null) return null;
+  const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
+  if (maxTokens === null || usage.usedPercentage === null) return null;
+  const percent = Math.round(Math.max(0, Math.min(100, usage.usedPercentage)));
+  const tone: UsageTone = percent >= 90 ? "error" : percent >= 80 ? "warning" : null;
+  return { percent, tone };
+}
+
+const hostPressureTone = (level: HostPressureLevel | undefined): UsageTone =>
+  level === "severe" ? "error" : level === "elevated" ? "warning" : null;
+
+export interface MachineLoadBarSummary {
+  readonly cpuPercent: number | null;
+  readonly cpuTone: UsageTone;
+  readonly memoryPercent: number | null;
+  readonly memoryTone: UsageTone;
+  readonly diskPercent: number | null;
+  readonly diskTone: UsageTone;
+}
+
+export function resolveMachineLoadSummary(
+  snapshot: HostResourcesSnapshot,
+  pressure: HostPressure | undefined,
+): MachineLoadBarSummary {
+  const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
+  const storage = summarizeHostStorage(snapshot);
+  const cpuTone =
+    pressure === undefined
+      ? null
+      : hostPressureTone(worstHostPressureLevel({ ...pressure, memory: "none", disk: "none" }));
+  return {
+    cpuPercent: snapshot.cpuUtilization === null ? null : percentOf(snapshot.cpuUtilization),
+    cpuTone,
+    memoryPercent:
+      snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null,
+    memoryTone: hostPressureTone(pressure?.memory),
+    diskPercent: storage === null ? null : storage.primary.usedPercent,
+    diskTone: hostPressureTone(pressure?.disk),
+  };
+}

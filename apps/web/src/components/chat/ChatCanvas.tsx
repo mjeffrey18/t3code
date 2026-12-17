@@ -10,6 +10,7 @@ import {
   type ChatCanvasStore,
 } from "./canvasStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
+import { useThreadDetailsLayoutMode } from "../../threadDetailsLayoutStore";
 import { observeResize } from "../../lib/observeResize";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
@@ -186,12 +187,14 @@ export function ChatCanvas({
       ? false
       : selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, threadRef, "inline"),
   );
+  const forcePopover = useThreadDetailsLayoutMode() === "bar";
   const model = resolveChatCanvasModel({
     measurements,
     detailsCardMeasurement,
     threadRef,
     preview,
     detailsCardInlineOpen,
+    forcePopover,
   });
   const context = {
     container: model.container,

@@ -1,0 +1,978 @@
+import { useAtomValue } from "@effect/atom-react";
+import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  branchChangesStatusRevision,
+  revisionedQuery,
+} from "@t3tools/client-runtime/state/revisionedQuery";
+import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
+import {
+  resolveEnvironmentMachineKind,
+  type EnvironmentId,
+  type HostResourcesSnapshot,
+  type ScopedThreadRef,
+  type ThreadId,
+  type VcsStatusResult,
+} from "@t3tools/contracts";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { T, useGT, useMessages } from "gt-react";
+import {
+  BotIcon,
+  GitBranchIcon,
+  GitBranchPlusIcon,
+  GlobeIcon,
+  PanelRightIcon,
+  PlusIcon,
+  SquareMenuIcon,
+} from "lucide-react";
+import {
+  use,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
+
+import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
+import {
+  selectThreadBranchBaseRef,
+  useDiffPanelSessionStore,
+  useDiffPanelStore,
+} from "../../diffPanelStore";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
+import { useOpenPrLink } from "../../lib/openPullRequestLink";
+import { cn } from "../../lib/utils";
+import { useThreadDiscoveredPorts } from "../../portDiscoveryState";
+import { useQuietThreadShell } from "../../state/entities";
+import { useEnvironment } from "../../state/environments";
+import { useFilesystemReadAccess } from "../../state/filesystem";
+import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
+import { reviewEnvironment } from "../../state/review";
+import { serverEnvironment } from "../../state/server";
+import { vcsEnvironment } from "../../state/vcs";
+import { setThreadDetailsLayoutMode } from "../../threadDetailsLayoutStore";
+import { BranchToolbar } from "../BranchToolbar";
+import { resolveBranchToolbarValue, resolveEffectiveEnvMode } from "../BranchToolbar.logic";
+import { connectionPhaseDotClassName } from "../ConnectionStatusDot";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import GitActionsControl from "../GitActionsControl";
+import { resolveChangesTotals } from "../GitActionsControl.logic";
+import ProjectScriptsControl from "../ProjectScriptsControl";
+import { ChangeBreakdownGrid } from "../pullRequest/ChangeBreakdownGrid";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { useThreadDisplayedPullRequest } from "../ThreadStatusIndicators";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Spinner } from "../ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { HiddenThreadContext } from "./backgroundThread";
+import { OpenInPicker } from "./OpenInPicker";
+import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
+import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
+import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
+import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
+import {
+  ThreadDetailsContext,
+  ThreadDetailsUsage,
+  type ThreadDetailsUsageInput,
+  type UsageTone,
+} from "./ThreadDetailsUsage";
+import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
+import { ThreadServersPanel } from "./ThreadServersPanel";
+import {
+  countActiveThreadWork,
+  resolveContextWindowPercent,
+  resolveMachineLoadSummary,
+  resolveStatusBarGitVisibility,
+} from "./ThreadStatusBar.logic";
+import { useThreadDetailsWorkspaceGates } from "./useThreadDetailsWorkspaceGates";
+
+export interface ThreadStatusBarProps extends Omit<
+  ComponentProps<typeof ThreadDetailsPanel>,
+  "anchor" | "handle"
+> {
+  readonly isWorking: boolean;
+  readonly activeSubagentCount: number;
+  readonly onOpenThreadDetailsPopover: () => void;
+}
+
+const STATUS_BAR_BUTTON_CLASS =
+  "inline-flex h-5 max-w-full shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-black/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.06] data-popup-open:text-foreground dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.1]";
+
+const IDLE_HOST_RESOURCES_ATOM = Atom.make(
+  AsyncResult.initial<HostResourcesSnapshot, never>(),
+).pipe(Atom.withLabel("thread-status-bar:machine-load:idle"));
+
+function subscribeDocumentVisibility(onStoreChange: () => void): () => void {
+  if (typeof document === "undefined") return () => {};
+  document.addEventListener("visibilitychange", onStoreChange);
+  return () => document.removeEventListener("visibilitychange", onStoreChange);
+}
+
+function readDocumentVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState !== "hidden";
+}
+
+const readServerDocumentVisible = () => true;
+
+const toneTextClass = (tone: UsageTone) =>
+  tone === "error"
+    ? "text-error-foreground"
+    : tone === "warning"
+      ? "text-warning-foreground"
+      : undefined;
+
+function StatusBarEnvironmentSegment({
+  props,
+  branchToolbarProps,
+}: {
+  readonly props: ThreadStatusBarProps;
+  readonly branchToolbarProps: Omit<
+    ComponentProps<typeof BranchToolbar>,
+    "layout" | "panelSection" | "showGitControls"
+  >;
+}) {
+  const gt = useGT();
+  const environment = useEnvironment(props.environmentId);
+  const activeOption =
+    props.availableEnvironments.find((entry) => entry.environmentId === props.environmentId) ??
+    null;
+  const phase = environment?.connection.phase ?? "available";
+  const machineKind =
+    activeOption?.machine ?? resolveEnvironmentMachineKind(environment?.serverConfig ?? null);
+  const label =
+    props.autoEnvironmentLabel ?? activeOption?.label ?? environment?.label ?? gt`Local`;
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-0")}
+            aria-label={gt`Environment: ${{ label }}`}
+          >
+            <span
+              aria-hidden
+              className={cn("size-1.5 shrink-0 rounded-full", connectionPhaseDotClassName(phase))}
+            />
+            <EnvironmentMachineIcon aria-hidden kind={machineKind} className="size-3 shrink-0" />
+            <span className="max-w-28 truncate text-foreground/85">{label}</span>
+          </button>
+        }
+      />
+      <PopoverPopup side="top" align="start" width="sm" padding="compact">
+        <div className="flex flex-col gap-1">
+          <BranchToolbar
+            layout="panel"
+            panelSection="workspace"
+            availableEnvironments={props.availableEnvironments}
+            {...(props.onEnvironmentChange
+              ? { onEnvironmentChange: props.onEnvironmentChange }
+              : {})}
+            autoEnvironmentLabel={props.autoEnvironmentLabel}
+            onAutoEnvironment={props.onAutoEnvironment}
+            {...branchToolbarProps}
+            showGitControls={props.offersWorkspaceModes}
+          />
+          {props.showOpenInPicker ? (
+            <OpenInPicker
+              keybindings={props.keybindings}
+              environmentId={props.environmentId}
+              availableEditors={props.availableEditors}
+              openInCwd={props.gitCwd}
+              enableShortcut={props.openInShortcutEnabled}
+              displayMode="panel"
+            />
+          ) : null}
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function StatusBarDiffStatsSegment({
+  environmentId,
+  activeThreadRef,
+  gitCwd,
+  workspaceMutationId,
+  draftId,
+  gitStatus,
+  onOpenChanges,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly activeThreadRef: ScopedThreadRef;
+  readonly gitCwd: string;
+  readonly workspaceMutationId: string | null;
+  readonly draftId?: DraftId | undefined;
+  readonly gitStatus: VcsStatusResult | null;
+  readonly onOpenChanges?: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const messages = useMessages();
+  const ignoreWhitespaceSetting = useClientSettings((settings) => settings.diffIgnoreWhitespace);
+  const ignoreWhitespace =
+    useDiffPanelSessionStore((state) => state.ignoreWhitespace) ?? ignoreWhitespaceSetting;
+  const changesBaseRef = useDiffPanelStore((state) =>
+    selectThreadBranchBaseRef(state, activeThreadRef),
+  );
+  const { canReadFiles } = useFilesystemReadAccess(environmentId, messages);
+  const isRepo = gitStatus?.isRepo ?? true;
+  const changesStatusRevision = branchChangesStatusRevision(gitStatus) ?? null;
+  const changesPreview = useEnvironmentQuery(
+    isRepo && canReadFiles && changesStatusRevision !== null
+      ? revisionedQuery(
+          reviewEnvironment.diffPreview({
+            environmentId,
+            input: {
+              cwd: gitCwd,
+              ...(changesBaseRef ? { baseRef: changesBaseRef } : {}),
+              ignoreWhitespace,
+              metadataOnly: true,
+              sourceKind: "branch-range",
+            },
+          }),
+          workspaceMutationId,
+          { detail: changesStatusRevision },
+        )
+      : null,
+  );
+  if (!isRepo) return null;
+
+  const resolvedChangesTotals = resolveChangesTotals(
+    gitStatus,
+    changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
+  );
+  const insertions = resolvedChangesTotals?.insertions ?? 0;
+  const deletions = resolvedChangesTotals?.deletions ?? 0;
+  const breakdown = resolvedChangesTotals?.breakdown ?? null;
+  if (draftId !== undefined && insertions === 0 && deletions === 0) return null;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className={cn(STATUS_BAR_BUTTON_CLASS, "font-mono tabular-nums")}
+            disabled={!onOpenChanges}
+            onClick={onOpenChanges}
+            aria-label={gt`Changes: ${{ additions: insertions }} additions, ${{ deletions }} deletions`}
+          >
+            <span
+              aria-hidden
+              className={insertions > 0 ? "text-diff-addition-foreground" : "text-muted-foreground"}
+            >
+              +{formatDiffCount(insertions)}
+            </span>
+            <span
+              aria-hidden
+              className={deletions > 0 ? "text-diff-deletion-foreground" : "text-muted-foreground"}
+            >
+              -{formatDiffCount(deletions)}
+            </span>
+          </button>
+        }
+      />
+      {breakdown && (insertions > 0 || deletions > 0) ? (
+        <TooltipPopup key={JSON.stringify(breakdown)} side="top">
+          <ChangeBreakdownGrid breakdown={breakdown} total={{ additions: insertions, deletions }} />
+        </TooltipPopup>
+      ) : (
+        <TooltipPopup side="top">
+          <T>Open changes</T>
+        </TooltipPopup>
+      )}
+    </Tooltip>
+  );
+}
+
+function StatusBarGitSegment({
+  props,
+  activeThreadRef,
+  folderIsRepo,
+  offersGit,
+  tracksFolders,
+  taskFolder,
+  branchToolbarProps,
+}: {
+  readonly props: ThreadStatusBarProps;
+  readonly activeThreadRef: ScopedThreadRef;
+  readonly folderIsRepo: boolean;
+  readonly offersGit: boolean;
+  readonly tracksFolders: boolean;
+  readonly taskFolder: unknown | null;
+  readonly branchToolbarProps: Omit<
+    ComponentProps<typeof BranchToolbar>,
+    "layout" | "panelSection" | "showGitControls"
+  >;
+}) {
+  const gt = useGT();
+  const { showBranchAndDiff, showGitActions } = resolveStatusBarGitVisibility({
+    offersGit,
+    folderIsRepo,
+    tracksFolders,
+    taskFolder,
+    activeProjectName: props.activeProjectName,
+  });
+  const serverThread = useQuietThreadShell(activeThreadRef);
+  const draftThread = useComposerDraftStore((store) =>
+    props.draftId
+      ? store.getDraftSession(props.draftId)
+      : store.getDraftThreadByRef(activeThreadRef),
+  );
+  const gitStatusQuery = useEnvironmentQuery(
+    showBranchAndDiff && props.gitCwd !== null
+      ? vcsEnvironment.status({
+          environmentId: props.environmentId,
+          input: { cwd: props.gitCwd },
+        })
+      : null,
+  );
+
+  if (!showBranchAndDiff && !showGitActions) return null;
+
+  if (!showBranchAndDiff && showGitActions && props.gitCwd !== null) {
+    return (
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Git actions`}>
+              <GitBranchPlusIcon aria-hidden className="size-3 shrink-0" />
+              <span>
+                <T>Git</T>
+              </span>
+            </button>
+          }
+        />
+        <PopoverPopup side="top" align="start" width="sm" padding="compact">
+          <GitActionsControl
+            showActions
+            showChanges={false}
+            gitCwd={props.gitCwd}
+            name={props.activeProjectName ?? ""}
+            workspaceMutationId={props.workspaceMutationId}
+            activeThreadRef={activeThreadRef}
+            {...(props.draftId ? { draftId: props.draftId } : {})}
+            {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+          />
+        </PopoverPopup>
+      </Popover>
+    );
+  }
+
+  const gitStatus = gitStatusQuery.data ?? null;
+  const activeWorktreePath = props.forceNewWorktree
+    ? null
+    : (serverThread?.worktreePath ?? draftThread?.worktreePath ?? props.worktreePath);
+  const activeThreadBranch =
+    props.activeThreadBranchOverride !== undefined
+      ? props.activeThreadBranchOverride
+      : (serverThread?.branch ?? draftThread?.branch ?? null);
+  const effectiveEnvMode = resolveEffectiveEnvMode({
+    activeWorktreePath,
+    hasServerThread: serverThread !== null,
+    draftThreadEnvMode: draftThread?.envMode,
+  });
+  const branchName =
+    resolveBranchToolbarValue({
+      envMode: effectiveEnvMode,
+      activeWorktreePath,
+      activeThreadBranch,
+      currentGitBranch: gitStatus?.isRepo ? gitStatus.refName : undefined,
+    }) ?? gt`Detached HEAD`;
+
+  return (
+    <>
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-0 shrink")}
+              aria-label={gt`Branch: ${{ branch: branchName }}`}
+            >
+              <GitBranchIcon aria-hidden className="size-3 shrink-0" />
+              <span className="max-w-28 truncate @xl/status-bar:max-w-44">{branchName}</span>
+            </button>
+          }
+        />
+        <PopoverPopup side="top" align="start" width="sm" padding="compact">
+          <div className="flex flex-col gap-1">
+            <BranchToolbar
+              layout="panel"
+              panelSection="branch"
+              showGitControls={folderIsRepo}
+              {...branchToolbarProps}
+            />
+            {showGitActions && props.gitCwd !== null ? (
+              <GitActionsControl
+                showActions
+                showChanges={false}
+                gitCwd={props.gitCwd}
+                name={props.activeProjectName ?? ""}
+                workspaceMutationId={props.workspaceMutationId}
+                activeThreadRef={activeThreadRef}
+                {...(props.draftId ? { draftId: props.draftId } : {})}
+                {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+              />
+            ) : null}
+          </div>
+        </PopoverPopup>
+      </Popover>
+      {props.gitCwd !== null ? (
+        <StatusBarDiffStatsSegment
+          environmentId={props.environmentId}
+          activeThreadRef={activeThreadRef}
+          gitCwd={props.gitCwd}
+          workspaceMutationId={props.workspaceMutationId}
+          draftId={props.draftId}
+          gitStatus={gitStatus}
+          onOpenChanges={props.onOpenChanges}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function StatusBarPullRequestSegment({
+  props,
+  activeThreadRef,
+  project,
+  offersGit,
+  folderIsRepo,
+}: {
+  readonly props: ThreadStatusBarProps;
+  readonly activeThreadRef: ScopedThreadRef;
+  readonly project: ReturnType<typeof useThreadDetailsWorkspaceGates>["project"];
+  readonly offersGit: boolean;
+  readonly folderIsRepo: boolean;
+}) {
+  const gt = useGT();
+  const thread = useQuietThreadShell(activeThreadRef);
+  const gitStatusQuery = useEnvironmentQuery(
+    offersGit && folderIsRepo && props.gitCwd !== null
+      ? vcsEnvironment.status({
+          environmentId: props.environmentId,
+          input: { cwd: props.gitCwd },
+        })
+      : null,
+  );
+  const gitStatus = gitStatusQuery.data ?? null;
+  const displayed = useThreadDisplayedPullRequest(
+    props.environmentId,
+    thread,
+    gitStatus?.pr ?? null,
+    gitStatus?.sourceControlProvider,
+  );
+  const openPrLink = useOpenPrLink(activeThreadRef);
+  if (displayed.number === undefined || displayed.url === undefined) return null;
+
+  const visibleCount = visibleThreadPullRequests(thread?.pullRequests ?? []).length;
+  const hasMultiplePrs = visibleCount > 1;
+  const extraCount = Math.max(0, visibleCount - 1);
+  const prUrl = displayed.url;
+  const PrIcon = displayed.status?.Icon ?? PullRequestGlyph.pullRequest;
+  const prColorClass = displayed.status?.colorClass;
+  const prTooltip = displayed.status?.tooltip ?? gt`Pull request #${{ number: displayed.number }}`;
+
+  if (hasMultiplePrs) {
+    return (
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className={STATUS_BAR_BUTTON_CLASS}
+              aria-label={gt`Pull requests: #${{ number: displayed.number }} and ${{ count: extraCount }} more`}
+            >
+              <PrIcon aria-hidden className={cn("size-3 shrink-0", prColorClass)} />
+              <span className={cn("tabular-nums", prColorClass)}>#{displayed.number}</span>
+              <span className="tabular-nums text-muted-foreground">+{extraCount}</span>
+            </button>
+          }
+        />
+        <PopoverPopup side="top" align="start" width="sm" padding="compact">
+          <ThreadDetailsThreadPrRows
+            threadRef={activeThreadRef}
+            project={project}
+            branchPr={gitStatus?.pr ?? null}
+            branchSourceControlProvider={gitStatus?.sourceControlProvider}
+            composerTarget={props.composerDraftTarget}
+          />
+        </PopoverPopup>
+      </Popover>
+    );
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            className={STATUS_BAR_BUTTON_CLASS}
+            onClick={(event) => void openPrLink(event, prUrl)}
+            onAuxClick={(event) => void openPrLink(event, prUrl)}
+            aria-label={prTooltip}
+          >
+            <PrIcon aria-hidden className={cn("size-3 shrink-0", prColorClass)} />
+            <span className={cn("tabular-nums", prColorClass)}>#{displayed.number}</span>
+          </button>
+        }
+      />
+      <TooltipPopup side="top">{prTooltip}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function StatusBarWorkingSegment({
+  environmentId,
+  threadId,
+  draftId,
+  isWorking,
+  activeSubagentCount,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly draftId?: DraftId | undefined;
+  readonly isWorking: boolean;
+  readonly activeSubagentCount: number;
+}) {
+  const gt = useGT();
+  const workingCount = countActiveThreadWork({ isWorking, activeSubagentCount });
+  if (workingCount === 0) return null;
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={STATUS_BAR_BUTTON_CLASS}
+            aria-label={gt`${{ count: workingCount }} working`}
+          >
+            <Spinner size="xs" aria-hidden />
+            <span className="tabular-nums text-foreground/85">
+              {gt`${{ count: workingCount }} working`}
+            </span>
+          </button>
+        }
+      />
+      <PopoverPopup side="top" align="start" width="sm" padding="compact">
+        {!draftId ? (
+          <>
+            <div className="peer empty:hidden">
+              <ThreadRelationshipsPanel
+                environmentId={environmentId}
+                threadId={threadId}
+                showLineage
+                showSideChats
+              />
+            </div>
+            <div className="hidden px-2 py-1.5 text-xs text-muted-foreground peer-empty:block">
+              <T>Thread is actively working.</T>
+            </div>
+          </>
+        ) : (
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            <T>Thread is actively working.</T>
+          </div>
+        )}
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function StatusBarQuickActionsButton({ props }: { readonly props: ThreadStatusBarProps }) {
+  const gt = useGT();
+  const t3File = useT3ProjectFileState(
+    props.environmentId,
+    props.activeProjectScripts !== undefined ? props.gitCwd : null,
+  );
+  const showScripts = props.activeProjectScripts !== undefined;
+
+  return (
+    <Menu
+      onOpenChange={(open) => {
+        if (open && showScripts) t3File.refresh();
+      }}
+    >
+      <MenuTrigger
+        render={
+          <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Quick actions`}>
+            <PlusIcon aria-hidden className="size-3.5" />
+          </button>
+        }
+      />
+      {/* Keep mounted so ProjectScriptEditorDialog survives closing the menu on Add/Edit. */}
+      <MenuPopup side="top" align="start" keepMounted>
+        {props.showOpenInPicker ? (
+          <OpenInPicker
+            presentation="menu"
+            keybindings={props.keybindings}
+            environmentId={props.environmentId}
+            availableEditors={props.availableEditors}
+            openInCwd={props.gitCwd}
+            enableShortcut={false}
+          />
+        ) : null}
+        {showScripts && props.activeProjectScripts ? (
+          <>
+            {props.showOpenInPicker ? <MenuSeparator /> : null}
+            <ProjectScriptsControl
+              presentation="menu"
+              environmentId={props.environmentId}
+              scripts={props.activeProjectScripts}
+              fileScripts={t3File.scripts}
+              onActionsMenuOpen={t3File.refresh}
+              preferredScriptId={props.preferredScriptId}
+              onRunScript={props.onRunProjectScript}
+              onAddScript={props.onAddProjectScript}
+              onUpdateScript={props.onUpdateProjectScript}
+              onDeleteScript={props.onDeleteProjectScript}
+            />
+          </>
+        ) : null}
+        {props.showOpenInPicker || showScripts ? <MenuSeparator /> : null}
+        <MenuItem onClick={props.onOpenThreadDetailsPopover}>
+          <SquareMenuIcon aria-hidden />
+          <MenuItemLabel>
+            <T>Open full thread details</T>
+          </MenuItemLabel>
+        </MenuItem>
+        <MenuItem onClick={() => setThreadDetailsLayoutMode("card")}>
+          <PanelRightIcon aria-hidden />
+          <MenuItemLabel>
+            <T>Switch to classic details card</T>
+          </MenuItemLabel>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function StatusBarContextSegment({
+  environmentId,
+  usage,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly usage: ThreadDetailsUsageInput;
+}) {
+  const gt = useGT();
+  const resolved = resolveContextWindowPercent(usage.contextWindow);
+  if (resolved === null || usage.contextWindow === null) return null;
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={cn(STATUS_BAR_BUTTON_CLASS, toneTextClass(resolved.tone))}
+            aria-label={gt`Context: ${{ percent: resolved.percent }}% used`}
+          >
+            <span className="hidden @lg/status-bar:inline">
+              {gt({ context: "context window status bar label" })`Context`}
+            </span>
+            <span className="tabular-nums">{`${resolved.percent}%`}</span>
+          </button>
+        }
+      />
+      <PopoverPopup side="top" align="end" width="sm" padding="compact">
+        <div className="flex flex-col gap-1">
+          <ThreadDetailsContext usage={usage.contextWindow} />
+          <ThreadDetailsUsage
+            providerInstanceId={usage.providerInstanceId}
+            model={usage.model}
+            providers={usage.providers}
+            sources={usage.sources}
+            environmentId={environmentId}
+          />
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function StatusBarMachineLoadSegment({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const hiddenThread = use(HiddenThreadContext);
+  const documentVisible = useSyncExternalStore(
+    subscribeDocumentVisibility,
+    readDocumentVisible,
+    readServerDocumentVisible,
+  );
+  const pollingActive = !hiddenThread && documentVisible;
+  const result = useAtomValue(
+    pollingActive
+      ? serverEnvironment.liveHostResources({ environmentId, input: {} })
+      : IDLE_HOST_RESOURCES_ATOM,
+  );
+  const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
+    pressures.get(environmentId),
+  );
+  const connected = useAtomValue(
+    environmentPresentations.presentationsAtom,
+    (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
+  );
+  // Keep live gauges hidden after a reconnect until a sample newer than the pre-drop one arrives.
+  const sample = result._tag === "Success" ? result.value : null;
+  const [staleSample, setStaleSample] = useState<typeof sample>(null);
+  if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
+  if (!connected || sample === null || sample === staleSample) return null;
+
+  const summary = resolveMachineLoadSummary(sample, pressure);
+  if (
+    summary.cpuPercent === null &&
+    summary.memoryPercent === null &&
+    summary.diskPercent === null
+  ) {
+    return null;
+  }
+
+  return (
+    <div className="hidden @2xl/status-bar:flex">
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className={cn(STATUS_BAR_BUTTON_CLASS, "gap-2 tabular-nums")}
+              aria-label={gt`Machine load`}
+            >
+              {summary.cpuPercent !== null ? (
+                <span className={toneTextClass(summary.cpuTone)}>
+                  {gt({ context: "machine load status bar label" })`CPU`} {`${summary.cpuPercent}%`}
+                </span>
+              ) : null}
+              {summary.memoryPercent !== null ? (
+                <span className={toneTextClass(summary.memoryTone)}>
+                  {gt({ context: "machine load status bar label" })`Mem`}{" "}
+                  {`${summary.memoryPercent}%`}
+                </span>
+              ) : null}
+              {summary.diskPercent !== null ? (
+                <span className={toneTextClass(summary.diskTone)}>
+                  {gt({ context: "machine load status bar label" })`Disk`}{" "}
+                  {`${summary.diskPercent}%`}
+                </span>
+              ) : null}
+            </button>
+          }
+        />
+        <PopoverPopup side="top" align="end" width="sm" padding="compact">
+          <ThreadDetailsMachineLoad environmentId={environmentId} />
+        </PopoverPopup>
+      </Popover>
+    </div>
+  );
+}
+
+function StatusBarAgentsSegment({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const gt = useGT();
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Agents`}>
+            <BotIcon aria-hidden className="size-3 shrink-0" />
+            <span className="hidden @lg/status-bar:inline">
+              <T>Agents</T>
+            </span>
+          </button>
+        }
+      />
+      <PopoverPopup side="top" align="end" width="sm" padding="compact">
+        <div className="peer empty:hidden">
+          <ThreadRelationshipsPanel
+            environmentId={environmentId}
+            threadId={threadId}
+            showLineage
+            showSideChats
+          />
+        </div>
+        <div className="hidden px-2 py-1.5 text-xs text-muted-foreground peer-empty:block">
+          <T>No related agents or side chats yet.</T>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function StatusBarServersSegment({
+  environmentId,
+  threadId,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}) {
+  const gt = useGT();
+  const servers = useThreadDiscoveredPorts({ environmentId, threadId });
+  if (servers.length === 0) return null;
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={STATUS_BAR_BUTTON_CLASS}
+            aria-label={gt`${{ count: servers.length }} running`}
+          >
+            <GlobeIcon aria-hidden className="size-3 shrink-0 text-success" />
+            <span className="tabular-nums">{gt`${{ count: servers.length }} running`}</span>
+          </button>
+        }
+      />
+      <PopoverPopup side="top" align="end" width="sm" padding="compact">
+        <ThreadServersPanel environmentId={environmentId} threadId={threadId} />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+export function ThreadStatusBar(props: ThreadStatusBarProps) {
+  const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const activeThreadRef = scopeThreadRef(props.environmentId, props.threadId);
+  const { project, tracksFolders, taskFolder, folderIsRepo, offersGit } =
+    useThreadDetailsWorkspaceGates({
+      environmentId: props.environmentId,
+      projectId: props.projectId,
+      worktreePath: props.worktreePath,
+      isServerThread: props.isServerThread,
+      gitCwd: props.gitCwd,
+      isGitRepo: props.isGitRepo,
+    });
+
+  const branchToolbarProps = {
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    projectId: props.projectId,
+    worktreePath: props.worktreePath,
+    isServerThread: props.isServerThread,
+    ...(props.draftId ? { draftId: props.draftId } : {}),
+    onEnvModeChange: props.onEnvModeChange,
+    startFromOrigin: props.startFromOrigin,
+    onStartFromOriginChange: props.onStartFromOriginChange,
+    envMode: props.envMode,
+    ...(props.activeThreadBranchOverride !== undefined
+      ? { activeThreadBranchOverride: props.activeThreadBranchOverride }
+      : {}),
+    ...(props.onActiveThreadBranchOverrideChange
+      ? { onActiveThreadBranchOverrideChange: props.onActiveThreadBranchOverrideChange }
+      : {}),
+    envLocked: props.envLocked,
+    forceNewWorktree: props.forceNewWorktree ?? false,
+    onComposerFocusRequest: props.onComposerFocusRequest,
+    ...(props.onCheckoutPullRequestRequest
+      ? { onCheckoutPullRequestRequest: props.onCheckoutPullRequestRequest }
+      : {}),
+  };
+
+  const handleContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (
+      !(target instanceof Element) ||
+      !event.currentTarget.contains(target) ||
+      target.closest("input, textarea, [contenteditable], a[href]") ||
+      (selection &&
+        !selection.isCollapsed &&
+        (event.currentTarget.contains(selection.anchorNode) ||
+          event.currentTarget.contains(selection.focusNode)))
+    ) {
+      return;
+    }
+    event.preventDefault();
+    setMenuPosition({ x: event.clientX, y: event.clientY });
+  };
+
+  return (
+    <>
+      <div
+        data-thread-status-bar
+        onContextMenu={handleContextMenu}
+        className="@container/status-bar flex h-7 shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-background/95 px-2.5 text-xs select-none"
+      >
+        <div className="flex min-w-0 items-center gap-1">
+          <StatusBarEnvironmentSegment props={props} branchToolbarProps={branchToolbarProps} />
+          <StatusBarGitSegment
+            props={props}
+            activeThreadRef={activeThreadRef}
+            folderIsRepo={folderIsRepo}
+            offersGit={offersGit}
+            tracksFolders={tracksFolders}
+            taskFolder={taskFolder}
+            branchToolbarProps={branchToolbarProps}
+          />
+          <StatusBarPullRequestSegment
+            props={props}
+            activeThreadRef={activeThreadRef}
+            project={project}
+            offersGit={offersGit}
+            folderIsRepo={folderIsRepo}
+          />
+          <StatusBarWorkingSegment
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            draftId={props.draftId}
+            isWorking={props.isWorking}
+            activeSubagentCount={props.activeSubagentCount}
+          />
+          <StatusBarQuickActionsButton props={props} />
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <StatusBarContextSegment environmentId={props.environmentId} usage={props.usage} />
+          <StatusBarMachineLoadSegment environmentId={props.environmentId} />
+          {!props.draftId ? (
+            <StatusBarAgentsSegment environmentId={props.environmentId} threadId={props.threadId} />
+          ) : null}
+          {!props.draftId ? (
+            <StatusBarServersSegment
+              environmentId={props.environmentId}
+              threadId={props.threadId}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <Menu
+        open={menuPosition !== null}
+        onOpenChange={(open) => {
+          if (!open) setMenuPosition(null);
+        }}
+      >
+        <MenuPopup
+          anchor={
+            menuPosition
+              ? {
+                  getBoundingClientRect: () => new DOMRect(menuPosition.x, menuPosition.y, 0, 0),
+                }
+              : undefined
+          }
+          align="start"
+          side="top"
+        >
+          <MenuItem onClick={() => setThreadDetailsLayoutMode("card")}>
+            <PanelRightIcon aria-hidden />
+            <MenuItemLabel>
+              <T>Switch to classic details card</T>
+            </MenuItemLabel>
+          </MenuItem>
+          <MenuSeparator />
+          <ThreadDetailsItemsMenuItems />
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+}

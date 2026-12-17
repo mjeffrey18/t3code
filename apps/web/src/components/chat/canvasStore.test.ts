@@ -164,6 +164,37 @@ describe("chat canvas model", () => {
     });
   });
 
+  it("reclaims full chat lane width and forces popover mode when forcePopover is true", () => {
+    const wide = measurements(1400);
+    const inlineModel = resolveChatCanvasModel({
+      measurements: wide,
+      detailsCardMeasurement: { threadRef, width: 280, fullContentHeight: 400 },
+      threadRef,
+      preview: null,
+      detailsCardInlineOpen: true,
+    });
+    const closedModel = resolveChatCanvasModel({
+      measurements: wide,
+      detailsCardMeasurement: { threadRef, width: 280, fullContentHeight: 400 },
+      threadRef,
+      preview: null,
+      detailsCardInlineOpen: false,
+    });
+    const forcedPopoverModel = resolveChatCanvasModel({
+      measurements: wide,
+      detailsCardMeasurement: { threadRef, width: 280, fullContentHeight: 400 },
+      threadRef,
+      preview: null,
+      detailsCardInlineOpen: true,
+      forcePopover: true,
+    });
+
+    expect(inlineModel.detailsCardMode).toBe("inline");
+    expect(forcedPopoverModel.detailsCardMode).toBe("popover");
+    expect(forcedPopoverModel.detailsCardPlacement).toBeNull();
+    expect(forcedPopoverModel.layout).toEqual(closedModel.layout);
+  });
+
   it("keeps state identity when a measurement repeats", () => {
     const store = createChatCanvasStore();
     store.getState().setMeasurements(measurements(1400), false);

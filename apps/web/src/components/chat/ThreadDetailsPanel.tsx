@@ -3,9 +3,6 @@ import type { EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
 
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isScratchProject } from "@t3tools/client-runtime/state/projects";
-
 import type { ComposerThreadTarget, DraftId } from "../../composerDraftStore";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { type EnvMode, type EnvironmentOption } from "../BranchToolbar.logic";
@@ -39,10 +36,8 @@ import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
 import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useProject } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
-import { filesystemEnvironment } from "../../state/filesystem";
-import { useEnvironmentQuery } from "../../state/query";
+import { useThreadDetailsWorkspaceGates } from "./useThreadDetailsWorkspaceGates";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -118,34 +113,15 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
-  const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
-  const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
-  const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
-  // A worktree thread reaches tracked repositories only through its own task folder.
-  const taskFolderQuery = useEnvironmentQuery(
-    // Asked whatever the project tracks now: a thread keeps its task folder when that changes.
-    props.isServerThread && props.worktreePath !== null
-      ? filesystemEnvironment.taskFolder({
-          environmentId: props.environmentId,
-          input: { worktreePath: props.worktreePath },
-        })
-      : null,
-  );
-  const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
-  // A task folder's plain project directory can sit inside someone else's repository.
-  const folderIsRepo = props.isGitRepo && taskFolder?.projectIsWorktree !== false;
-  // A No project thread's folder sits inside the shared scratch root, so it must never get git.
-  // Until the config and project load, a No project thread looks like any other folder.
-  const offersGit =
-    props.gitCwd !== null &&
-    scratchWorkspaceRoot !== undefined &&
-    project !== null &&
-    !isScratchProject(project, scratchWorkspaceRoot);
-  // Until its new worktree exists, `gitCwd` is the project's checkout, whose changes it won't get.
-  const awaitsNewWorktree =
-    props.offersWorkspaceModes &&
-    (props.forceNewWorktree || (props.envMode === "worktree" && props.worktreePath === null));
-  const showChanges = visible.changes && !awaitsNewWorktree;
+  const { project, tracksFolders, taskFolder, refreshTaskFolder, folderIsRepo, offersGit } =
+    useThreadDetailsWorkspaceGates({
+      environmentId: props.environmentId,
+      projectId: props.projectId,
+      worktreePath: props.worktreePath,
+      isServerThread: props.isServerThread,
+      gitCwd: props.gitCwd,
+      isGitRepo: props.isGitRepo,
+    });
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -314,7 +290,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               threadCwd={props.gitCwd}
               taskFolder={taskFolder}
               reachesTracked={props.worktreePath === null ? tracksFolders : taskFolder !== null}
-              onTaskFolderChange={taskFolderQuery.refresh}
+              onTaskFolderChange={refreshTaskFolder}
               explainsEmpty={!folderIsRepo}
               showActions={visible.gitActions}
             />

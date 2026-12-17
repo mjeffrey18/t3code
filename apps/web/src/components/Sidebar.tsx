@@ -109,6 +109,7 @@ import { groupIconColor } from "../projectIconColors";
 import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
+  threadGroupsShortcutLabel,
   threadJumpCommandForIndex,
   threadJumpIndexFromCommand,
   threadTraversalDirectionFromCommand,
@@ -3816,6 +3817,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               showThreadGroupsToggle={anyEnvironmentThreadGroupsEnabled}
+              threadGroupsShortcut={threadGroupsShortcutLabel(keybindings)}
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}

@@ -4,7 +4,7 @@ import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 
 import {
   readServerEnvironmentThreadGroupsEnabled,
-  readUnstrippedThreadGroupById,
+  readThreadGroupMembers,
 } from "../state/entities";
 
 /**
@@ -16,5 +16,6 @@ export function draftSendGroup(
   environmentId: EnvironmentId,
 ): ThreadGroup | undefined {
   if (!group || !readServerEnvironmentThreadGroupsEnabled(environmentId)) return undefined;
-  return readUnstrippedThreadGroupById(group.id) ?? group;
+  const members = readThreadGroupMembers(group.id);
+  return members[0]?.group ?? group;
 }

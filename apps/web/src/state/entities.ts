@@ -655,17 +655,23 @@ export function readEnvironmentThreadGroupsEnabled(environmentId: EnvironmentId)
   );
 }
 
-// A hidden sidebar group can be renamed before its draft sends.
-export function readUnstrippedThreadGroupById(groupId: string): ThreadGroup | null {
-  for (const environmentId of enabledEnvironmentIds(
-    appAtomRegistry.get(environmentCatalog.catalogValueAtom),
-  )) {
-    if (!readServerEnvironmentThreadGroupsEnabled(environmentId)) continue;
-    const snapshot = appAtomRegistry.get(threadEnvironment.snapshotAtom(environmentId));
-    const group = snapshot?.threads.find((thread) => thread.group?.id === groupId)?.group;
-    if (group) return group;
-  }
-  return null;
+// Drafts and open dialogs need current membership even when another tab hides groups.
+const threadGroupMembersAtom = Atom.family((groupId: string) =>
+  Atom.make((get) => {
+    const members: EnvironmentThreadShell[] = [];
+    for (const [environmentId, config] of get(environmentPresentations.serverConfigsAtom)) {
+      if (!config.settings.threadGroupsEnabled) continue;
+      const snapshot = get(threadEnvironment.snapshotAtom(environmentId));
+      for (const thread of snapshot?.threads ?? []) {
+        if (thread.group?.id === groupId) members.push(presentThreadShell(environmentId, thread));
+      }
+    }
+    return members;
+  }),
+);
+
+export function readThreadGroupMembers(groupId: string) {
+  return appAtomRegistry.get(threadGroupMembersAtom(groupId));
 }
 
 export function readAnyEnvironmentThreadGroupsEnabled(): boolean {

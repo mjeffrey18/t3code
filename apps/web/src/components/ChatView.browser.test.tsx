@@ -41,8 +41,6 @@ import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
-import { draftSendGroup } from "~/lib/draftThreadGroup";
-import { readEnvironmentThreadGroupsEnabled, readThreadShell } from "~/state/entities";
 import { CLOSED_THREAD_FIND, useThreadFindStore } from "./chat/threadFindStore";
 import {
   readThreadGroupsDisplayEnabled,
@@ -176,8 +174,60 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
 it("hides sidebar groups without losing the current group name on a draft send", async () => {
   const group = { id: "group-1", name: "Renamed" };
   const thread = { ...threadWithHistory("grouped", 1), group };
+  const sibling = { ...threadWithHistory("sibling", 1), group };
+  using _environment = installFakeEnvironment([thread, sibling], {
+    settings: { threadGroupsEnabled: true },
+  });
+  await page.viewport(1400, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make("draft-group");
+  useComposerDraftStore
+    .getState()
+    .setLogicalProjectDraftThreadId(
+      "group-project",
+      scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+      draftId,
+      { threadId: ThreadId.make("draft-group-thread"), group: { ...group, name: "Old" } },
+    );
+  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    Effect.fail(new LaunchRefused()),
+  );
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  // AppRoot brings its own router.
+  await using app = await render(<AppRoot router={router} />, { router: false });
+  const heading = () =>
+    app.container.querySelector('button[data-sidebar-row="group:active:group-1"]');
+  try {
+    await vi.waitFor(() => expect(heading()).not.toBeNull());
+    await page.getByRole("button", { name: "Hide thread groups" }).click();
+    await vi.waitFor(() => expect(heading()).toBeNull());
+    for (const row of [thread, sibling]) {
+      await expect.element(page.getByText(row.title, { exact: true }).first()).toBeVisible();
+    }
+    await userEvent.click(page.getByTestId("composer-editor"));
+    await insertText("Send to group");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+    expect(launch.calls[0]?.group).toEqual(group);
+    launch.release();
+    await page.getByRole("button", { name: "Show thread groups" }).click();
+    await vi.waitFor(() => expect(heading()).not.toBeNull());
+  } finally {
+    setThreadGroupsDisplayEnabled(true);
+  }
+});
+
+it("honours a user binding for Cmd+G when thread groups are available", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  const thread = threadWithHistory("user-shortcut", 1);
   using _environment = installFakeEnvironment([thread], {
     settings: { threadGroupsEnabled: true },
+    keybindings: compileResolvedKeybindingsConfig([{ key: "mod+g", command: "sidebar.toggle" }]),
   });
   await page.viewport(1400, 900);
   __setClientSettingsForTests({
@@ -188,21 +238,17 @@ it("hides sidebar groups without losing the current group name on a draft send",
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
-  const shell = () => readThreadShell(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+  // AppRoot brings its own router.
+  await using app = await render(<AppRoot router={router} />, { router: false });
+  const wrapper = app.container.querySelector('[data-slot="sidebar-wrapper"]')!;
   try {
-    await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-    expect(shell()?.group).toEqual(group);
-    await page.getByRole("button", { name: "Hide thread groups" }).click();
-    await expect.element(page.getByRole("button", { name: "Show thread groups" })).toBeVisible();
-    expect(shell()).toMatchObject({ id: thread.id });
-    expect(shell()?.group).toBeUndefined();
-    expect(readEnvironmentThreadGroupsEnabled(ENVIRONMENT_ID)).toBe(false);
-    expect(draftSendGroup({ ...group, name: "Old" }, ENVIRONMENT_ID)).toEqual(group);
-    await page.getByRole("button", { name: "Show thread groups" }).click();
-    expect(shell()?.group).toEqual(group);
+    await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
   } finally {
-    setThreadGroupsDisplayEnabled(true);
+    localStorage.removeItem("chat_thread_sidebar_open");
   }
 });
 
@@ -221,6 +267,7 @@ it.each([true, false])("guards Cmd+G when server thread groups are enabled=%s", 
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
+  // AppRoot brings its own router.
   await using _app = await render(<AppRoot router={router} />, { router: false });
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
   if (!enabled) {
@@ -233,6 +280,7 @@ it.each([true, false])("guards Cmd+G when server thread groups are enabled=%s", 
     return;
   }
   await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
+  // These focus targets sit outside the app router.
   await using controls = await render(
     <>
       <div role="dialog" data-slot="popover-popup" hidden />

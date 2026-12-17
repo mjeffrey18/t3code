@@ -576,6 +576,28 @@ export function isSidebarToggleShortcut(
   );
 }
 
+// Reserve configured chords even when their command is only active in some contexts.
+export function threadGroupsShortcutLabel(
+  keybindings: ResolvedKeybindingsConfig,
+  platform = navigator.platform,
+): string | null {
+  const shortcut = {
+    key: "g",
+    modKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+  };
+  const chord = shortcutConflictKey(shortcut, platform);
+  return keybindings.some(
+    (binding) =>
+      binding.shortcut.key === "g" && shortcutConflictKey(binding.shortcut, platform) === chord,
+  )
+    ? null
+    : formatShortcutLabel(shortcut, platform);
+}
+
 export function isThreadGroupsToggleShortcut(
   event: ShortcutEventLike,
   platform = navigator.platform,

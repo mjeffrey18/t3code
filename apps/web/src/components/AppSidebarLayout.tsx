@@ -23,6 +23,7 @@ import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
   isThreadGroupsToggleShortcut,
+  threadGroupsShortcutLabel,
   resolveShortcutCommand,
   shortcutLabelForCommand,
 } from "../keybindings";
@@ -357,24 +358,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         return;
       }
       if (
-        isSidebarVisible &&
-        !event.repeat &&
-        !event.isComposing &&
-        event.keyCode !== 229 &&
-        isThreadGroupsToggleShortcut(event) &&
-        document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) === null &&
-        threadFindStoreOf(window).getState().threadKey === null &&
-        !isTerminalFocused() &&
-        !isCommandPaletteOpen() &&
-        !isModelPickerOpen() &&
-        readAnyEnvironmentThreadGroupsEnabled()
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        toggleThreadGroupsDisplayEnabled();
-        return;
-      }
-      if (
         isRichTextBoldShortcut(event, window.getSelection()) &&
         event.target instanceof HTMLElement &&
         event.target.closest('[data-composer-rich-text="true"]')
@@ -400,12 +383,41 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       toggleSidebar();
     };
 
+    // Give focused controls and chat shortcuts first refusal on the fallback chord.
+    const onGroupKeyDown = (event: KeyboardEvent) => {
+      if (
+        !event.defaultPrevented &&
+        isSidebarVisible &&
+        !(
+          event.target instanceof HTMLElement && event.target.closest("[data-keybinding-capture]")
+        ) &&
+        !event.repeat &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        isThreadGroupsToggleShortcut(event) &&
+        threadGroupsShortcutLabel(keybindings) !== null &&
+        !isPreviewFocused() &&
+        resolveShortcutCommand(event, keybindings) === null &&
+        document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) === null &&
+        threadFindStoreOf(window).getState().threadKey === null &&
+        !isTerminalFocused() &&
+        !isCommandPaletteOpen() &&
+        !isModelPickerOpen() &&
+        readAnyEnvironmentThreadGroupsEnabled()
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleThreadGroupsDisplayEnabled();
+      }
+    };
+    window.addEventListener("keydown", onGroupKeyDown);
     window.addEventListener("keydown", onKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction((action) => {
       if (action === "sidebar.toggle") toggleSidebar();
     });
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keydown", onGroupKeyDown);
       unsubscribe?.();
     };
   }, [isSidebarVisible, keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);

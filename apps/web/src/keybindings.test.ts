@@ -21,6 +21,7 @@ import {
   isTerminalNewShortcut,
   isTerminalSplitShortcut,
   isThreadGroupsToggleShortcut,
+  threadGroupsShortcutLabel,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
   shouldShowThreadJumpHintsForModifiers,
@@ -601,6 +602,13 @@ describe("isSidebarToggleShortcut", () => {
 });
 
 describe("isThreadGroupsToggleShortcut", () => {
+  it("reserves user bindings and only advertises an available chord", () => {
+    const bindings = compileResolvedKeybindingsConfig([
+      { key: "cmd+g", command: "sidebar.toggle" },
+    ]);
+    assert.equal(threadGroupsShortcutLabel(bindings, "MacIntel"), null);
+    assert.equal(threadGroupsShortcutLabel(bindings, "Win32"), "Ctrl+G");
+  });
   it("matches Cmd+G on macOS and Ctrl+G on non-macOS platforms", () => {
     assert.isTrue(isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true }), "MacIntel"));
     assert.isTrue(isThreadGroupsToggleShortcut(event({ key: "G", metaKey: true }), "MacIntel"));

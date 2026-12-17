@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -24,6 +24,7 @@ export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
   showThreadGroupsToggle: boolean;
+  threadGroupsShortcut: string | null;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -44,6 +45,7 @@ export function SidebarThreadHeader({
   hasProjects,
   projectScope,
   showThreadGroupsToggle,
+  threadGroupsShortcut,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -63,11 +65,12 @@ export function SidebarThreadHeader({
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
-  const threadGroupsShortcut = isMacPlatform(navigator.platform) ? "⌘G" : "Ctrl+G";
   const threadGroupsLabel = threadGroupsDisplayed ? gt`Hide thread groups` : gt`Show thread groups`;
-  const threadGroupsTooltip = threadGroupsDisplayed
-    ? gt`Hide thread groups (${{ shortcut: threadGroupsShortcut }})`
-    : gt`Show thread groups (${{ shortcut: threadGroupsShortcut }})`;
+  const threadGroupsTooltip = !threadGroupsShortcut
+    ? threadGroupsLabel
+    : threadGroupsDisplayed
+      ? gt`Hide thread groups (${{ shortcut: threadGroupsShortcut }})`
+      : gt`Show thread groups (${{ shortcut: threadGroupsShortcut }})`;
 
   return (
     <div className="isolate flex items-center gap-1">
@@ -105,7 +108,6 @@ export function SidebarThreadHeader({
           <SidebarHeaderIconButton
             label={threadGroupsLabel}
             tooltip={threadGroupsTooltip}
-            aria-pressed={threadGroupsDisplayed}
             isActive={threadGroupsDisplayed}
             onClick={toggleThreadGroupsDisplayEnabled}
           >

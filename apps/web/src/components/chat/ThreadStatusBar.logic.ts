@@ -1,4 +1,5 @@
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import { isTerminalSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   isOrchestrationV2WorkActive,
@@ -57,7 +58,9 @@ export function countActiveSubagents(input: ActiveSubagentCountInput): number {
     for (const agent of subagent.workflow?.agents ?? []) {
       const childId = agent.childThreadId;
       if (childId != null) knownChildThreadIds.add(childId);
-      if (agent.state !== "running" && !(childId != null && activeShellIds.has(childId))) continue;
+      const memberRunning = agent.state === "running" && !isTerminalSubagentStatus(subagent.status);
+      const childRunning = childId != null && activeShellIds.has(childId);
+      if (!memberRunning && !childRunning) continue;
       activeKeys.add(
         childId != null ? `thread:${childId}` : `member:${subagent.id}:${agent.index}`,
       );

@@ -77,36 +77,43 @@ describe("ThreadStatusBar.logic", () => {
     expect(countActiveThreadWork({ isWorking: false, activeSubagentCount: 0 })).toBe(0);
   });
 
-  it("counts running workflow members once each after the parent turn ends", () => {
-    const children = [ThreadId.make("first"), ThreadId.make("second")];
-    const activeSubagentCount = countActiveSubagents({
-      projectedSubagents: [
-        {
-          id: NodeId.make("workflow"),
-          childThreadId: ThreadId.make("coordinator"),
-          nativeTaskRef: null,
-          status: "running",
-          workflow: {
-            phases: [],
-            agents: children.map((childThreadId, index) => ({
-              childThreadId,
-              index,
-              label: childThreadId,
-              state: "running" as const,
-            })),
+  it.each([
+    { status: "running", liveShells: 2, expected: 2 },
+    { status: "completed", liveShells: 0, expected: 0 },
+    { status: "cancelled", liveShells: 1, expected: 1 },
+  ] as const)(
+    "counts workflow members with a $status coordinator and $liveShells live shells",
+    ({ status, liveShells, expected }) => {
+      const children = [ThreadId.make("first"), ThreadId.make("second")];
+      const activeSubagentCount = countActiveSubagents({
+        projectedSubagents: [
+          {
+            id: NodeId.make("workflow"),
+            childThreadId: ThreadId.make("coordinator"),
+            nativeTaskRef: null,
+            status,
+            workflow: {
+              phases: [],
+              agents: children.map((childThreadId, index) => ({
+                childThreadId,
+                index,
+                label: childThreadId,
+                state: "running" as const,
+              })),
+            },
           },
-        },
-      ],
-      pendingSubagentTasks: [],
-      childSubagentShells: children.map((id) => ({
-        id,
-        activityRunStatus: "running" as const,
-        status: "running" as const,
-      })),
-      reopenedRemoteTaskIds: new Set(),
-    });
-    expect(countActiveThreadWork({ isWorking: false, activeSubagentCount })).toBe(2);
-  });
+        ],
+        pendingSubagentTasks: [],
+        childSubagentShells: children.slice(0, liveShells).map((id) => ({
+          id,
+          activityRunStatus: "running" as const,
+          status: "running" as const,
+        })),
+        reopenedRemoteTaskIds: new Set(),
+      });
+      expect(countActiveThreadWork({ isWorking: false, activeSubagentCount })).toBe(expected);
+    },
+  );
 
   it("deduplicates app-owned delegated pending tasks by childThreadId and projected subagent id", () => {
     const delegatedChild = ThreadId.make("child-delegated");

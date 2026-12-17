@@ -656,22 +656,26 @@ export function readEnvironmentThreadGroupsEnabled(environmentId: EnvironmentId)
 }
 
 // Drafts and open dialogs need current membership even when another tab hides groups.
-const threadGroupMembersAtom = Atom.family((groupId: string) =>
-  Atom.make((get) => {
-    const members: EnvironmentThreadShell[] = [];
-    for (const [environmentId, config] of get(environmentPresentations.serverConfigsAtom)) {
-      if (!config.settings.threadGroupsEnabled) continue;
-      const snapshot = get(threadEnvironment.snapshotAtom(environmentId));
-      for (const thread of snapshot?.threads ?? []) {
-        if (thread.group?.id === groupId) members.push(presentThreadShell(environmentId, thread));
-      }
+const groupedThreadShellsAtom = Atom.make((get) => {
+  const members: EnvironmentThreadShell[] = [];
+  for (const [environmentId, config] of get(environmentPresentations.serverConfigsAtom)) {
+    if (!config.settings.threadGroupsEnabled) continue;
+    const snapshot = get(threadEnvironment.snapshotAtom(environmentId));
+    for (const thread of snapshot?.threads ?? []) {
+      if (thread.group) members.push(presentThreadShell(environmentId, thread));
     }
-    return members;
-  }),
-);
+  }
+  return members;
+});
+
+export function useGroupedThreadShells() {
+  return useAtomValue(groupedThreadShellsAtom);
+}
 
 export function readThreadGroupMembers(groupId: string) {
-  return appAtomRegistry.get(threadGroupMembersAtom(groupId));
+  return appAtomRegistry
+    .get(groupedThreadShellsAtom)
+    .filter((thread) => thread.group?.id === groupId);
 }
 
 export function readAnyEnvironmentThreadGroupsEnabled(): boolean {

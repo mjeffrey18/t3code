@@ -46,6 +46,8 @@ import {
   readThreadGroupsDisplayEnabled,
   setThreadGroupsDisplayEnabled,
 } from "~/threadGroupsDisplayStore";
+import { readThreadShells } from "~/state/entities";
+import { openThreadGroupDialog } from "./ThreadGroupDialog";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
@@ -222,13 +224,13 @@ it("hides sidebar groups without losing the current group name on a draft send",
   }
 });
 
-it("honours a user binding for Cmd+G when thread groups are available", async () => {
-  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  const thread = threadWithHistory("user-shortcut", 1);
-  using _environment = installFakeEnvironment([thread], {
-    settings: { threadGroupsEnabled: true },
-    keybindings: compileResolvedKeybindingsConfig([{ key: "mod+g", command: "sidebar.toggle" }]),
-  });
+it("joins the existing group if another window hides groups during Add", async () => {
+  const group = { id: "existing", name: "Planning" };
+  const thread = threadWithHistory("new-member", 1);
+  using _environment = installFakeEnvironment(
+    [thread, { ...threadWithHistory("existing-member", 1), group }],
+    { acceptCommands: true, settings: { threadGroupsEnabled: true } },
+  );
   await page.viewport(1400, 900);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -238,19 +240,66 @@ it("honours a user binding for Cmd+G when thread groups are available", async ()
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
-  // AppRoot brings its own router.
-  await using app = await render(<AppRoot router={router} />, { router: false });
-  const wrapper = app.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const member = readThreadShells().find((row) => row.id === thread.id)!;
+  openThreadGroupDialog({ kind: "add", threads: [member] });
+  await userEvent.fill(page.getByRole("textbox", { name: "Group name" }), group.name);
   try {
-    await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
-    await userEvent.keyboard("{Meta>}g{/Meta}");
-    await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
-    await userEvent.keyboard("{Meta>}g{/Meta}");
-    await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
+    await act(() => setThreadGroupsDisplayEnabled(false));
+    await vi.waitFor(() => expect(readThreadShells().some((row) => row.group != null)).toBe(false));
+    await expect.element(page.getByRole("button", { name: "Add to group" })).toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(dispatchedCommands()).toContainEqual(
+        expect.objectContaining({ type: "thread.group.set", group }),
+      ),
+    );
   } finally {
-    localStorage.removeItem("chat_thread_sidebar_open");
+    setThreadGroupsDisplayEnabled(true);
   }
 });
+
+it.each([true, false])(
+  "honours a user binding for Cmd+G when its condition matches=%s",
+  async (matches) => {
+    using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+    const thread = threadWithHistory(`user-shortcut-${matches}`, 1);
+    using _environment = installFakeEnvironment([thread], {
+      settings: { threadGroupsEnabled: true },
+      keybindings: compileResolvedKeybindingsConfig([
+        { key: "mod+g", command: "sidebar.toggle", ...(matches ? {} : { when: "terminalOpen" }) },
+      ]),
+    });
+    await page.viewport(1400, 900);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    // AppRoot brings its own router.
+    await using app = await render(<AppRoot router={router} />, { router: false });
+    const wrapper = app.container.querySelector('[data-slot="sidebar-wrapper"]')!;
+    try {
+      await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
+      await userEvent.keyboard("{Meta>}g{/Meta}");
+      expect(readThreadGroupsDisplayEnabled()).toBe(true);
+      if (!matches) {
+        expect(wrapper.getAttribute("data-sidebar-state")).not.toBe("collapsed");
+        return;
+      }
+      await vi.waitFor(() => expect(wrapper.getAttribute("data-sidebar-state")).toBe("collapsed"));
+      await userEvent.keyboard("{Meta>}g{/Meta}");
+      await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
+    } finally {
+      setThreadGroupsDisplayEnabled(true);
+      localStorage.removeItem("chat_thread_sidebar_open");
+    }
+  },
+);
 
 it.each([true, false])("guards Cmd+G when server thread groups are enabled=%s", async (enabled) => {
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");

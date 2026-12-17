@@ -334,7 +334,21 @@ function StatusBarGitSegment({
 
   if (!showBranchAndDiff && !showGitActions) return null;
 
-  if (!showBranchAndDiff && showGitActions && props.gitCwd !== null) {
+  const gitActionsControl =
+    showGitActions && props.gitCwd !== null ? (
+      <GitActionsControl
+        showActions
+        showChanges={false}
+        gitCwd={props.gitCwd}
+        name={props.activeProjectName ?? ""}
+        workspaceMutationId={props.workspaceMutationId}
+        activeThreadRef={activeThreadRef}
+        {...(props.draftId ? { draftId: props.draftId } : {})}
+        {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+      />
+    ) : null;
+
+  if (!showBranchAndDiff && gitActionsControl !== null) {
     return (
       <Popover>
         <PopoverTrigger
@@ -348,16 +362,7 @@ function StatusBarGitSegment({
           }
         />
         <PopoverPopup side="top" align="start" width="sm" padding="compact">
-          <GitActionsControl
-            showActions
-            showChanges={false}
-            gitCwd={props.gitCwd}
-            name={props.activeProjectName ?? ""}
-            workspaceMutationId={props.workspaceMutationId}
-            activeThreadRef={activeThreadRef}
-            {...(props.draftId ? { draftId: props.draftId } : {})}
-            {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
-          />
+          {gitActionsControl}
         </PopoverPopup>
       </Popover>
     );
@@ -407,18 +412,7 @@ function StatusBarGitSegment({
               showGitControls={folderIsRepo}
               {...branchToolbarProps}
             />
-            {showGitActions && props.gitCwd !== null ? (
-              <GitActionsControl
-                showActions
-                showChanges={false}
-                gitCwd={props.gitCwd}
-                name={props.activeProjectName ?? ""}
-                workspaceMutationId={props.workspaceMutationId}
-                activeThreadRef={activeThreadRef}
-                {...(props.draftId ? { draftId: props.draftId } : {})}
-                {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
-              />
-            ) : null}
+            {gitActionsControl}
           </div>
         </PopoverPopup>
       </Popover>
@@ -563,24 +557,23 @@ function StatusBarWorkingSegment({
       />
       <PopoverPopup side="top" align="start" width="sm" padding="compact">
         {!draftId ? (
-          <>
-            <div className="peer empty:hidden">
-              <ThreadRelationshipsPanel
-                environmentId={environmentId}
-                threadId={threadId}
-                showLineage
-                showSideChats
-              />
-            </div>
-            <div className="hidden px-2 py-1.5 text-xs text-muted-foreground peer-empty:block">
-              <T>Thread is actively working.</T>
-            </div>
-          </>
-        ) : (
-          <div className="px-2 py-1.5 text-xs text-muted-foreground">
-            <T>Thread is actively working.</T>
+          <div className="peer empty:hidden">
+            <ThreadRelationshipsPanel
+              environmentId={environmentId}
+              threadId={threadId}
+              showLineage
+              showSideChats
+            />
           </div>
-        )}
+        ) : null}
+        <div
+          className={cn(
+            "px-2 py-1.5 text-xs text-muted-foreground",
+            !draftId && "hidden peer-empty:block",
+          )}
+        >
+          <T>Thread is actively working.</T>
+        </div>
       </PopoverPopup>
     </Popover>
   );
@@ -963,13 +956,6 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
           align="start"
           side="top"
         >
-          <MenuItem onClick={() => setThreadDetailsLayoutMode("card")}>
-            <PanelRightIcon aria-hidden />
-            <MenuItemLabel>
-              <T>Switch to classic details card</T>
-            </MenuItemLabel>
-          </MenuItem>
-          <MenuSeparator />
           <ThreadDetailsItemsMenuItems />
         </MenuPopup>
       </Menu>

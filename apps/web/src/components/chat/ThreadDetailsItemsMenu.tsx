@@ -4,6 +4,10 @@ import {
   updateClientSettings,
   useClientSettings,
 } from "../../hooks/useSettings";
+import {
+  setThreadDetailsLayoutMode,
+  useThreadDetailsLayoutMode,
+} from "../../threadDetailsLayoutStore";
 import { MenuCheckboxItem, MenuGroup, MenuGroupLabel, MenuItem, MenuSeparator } from "../ui/menu";
 import {
   isDefaultThreadDetailsOrder,
@@ -17,11 +21,19 @@ import {
 
 /** Menu body that shows and hides thread details items. The card's context menu and Settings share it. */
 export function ThreadDetailsItemsMenuItems() {
+  const layoutMode = useThreadDetailsLayoutMode();
   const visibility = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const m = useMessages();
   return (
     <>
+      <MenuCheckboxItem
+        checked={layoutMode === "bar"}
+        onCheckedChange={(checked) => setThreadDetailsLayoutMode(checked ? "bar" : "card")}
+      >
+        <T>Use bottom status bar</T>
+      </MenuCheckboxItem>
+      <MenuSeparator />
       <MenuGroup>
         <MenuGroupLabel>
           <T>Show in thread details</T>

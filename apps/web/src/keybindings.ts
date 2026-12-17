@@ -576,6 +576,22 @@ export function isSidebarToggleShortcut(
   );
 }
 
+export function isThreadGroupsToggleShortcut(
+  event: ShortcutEventLike,
+  platform = navigator.platform,
+): boolean {
+  if (event.type !== undefined && event.type !== "keydown") {
+    return false;
+  }
+  if (event.shiftKey || event.altKey) {
+    return false;
+  }
+  const hasMod = isMacPlatform(platform)
+    ? event.metaKey && !event.ctrlKey
+    : event.ctrlKey && !event.metaKey;
+  return hasMod && resolveEventKeys(event).has("g");
+}
+
 export function isOpenFavoriteEditorShortcut(
   event: ShortcutEventLike,
   keybindings: ResolvedKeybindingsConfig,

@@ -32,6 +32,7 @@ import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
+import { threadGroupsDisplayEnabledAtom } from "../threadGroupsDisplayStore";
 import { serverEnvironment } from "./server";
 import { environmentShell } from "./shell";
 import { environmentPresentations } from "./presentation";
@@ -86,6 +87,20 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
   },
 };
 
+export function createEffectiveThreadGroupsEnabledAtom(
+  serverThreadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>,
+) {
+  return Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        get(serverThreadGroupsEnabledAtom(environmentId)) && get(threadGroupsDisplayEnabledAtom),
+    ).pipe(Atom.withLabel(`web-thread-groups-effective:${environmentId}`)),
+  );
+}
+
+const effectiveThreadGroupsEnabledAtom = createEffectiveThreadGroupsEnabledAtom(
+  serverEnvironment.threadGroupsEnabledAtom,
+);
 export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
@@ -93,7 +108,7 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
-  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+  threadGroupsEnabledAtom: effectiveThreadGroupsEnabledAtom,
 });
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

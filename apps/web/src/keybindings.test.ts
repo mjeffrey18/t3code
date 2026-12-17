@@ -20,6 +20,7 @@ import {
   isTerminalFindShortcut,
   isTerminalNewShortcut,
   isTerminalSplitShortcut,
+  isThreadGroupsToggleShortcut,
   resolveChatShortcutCommand,
   resolveShortcutCommand,
   shouldShowThreadJumpHintsForModifiers,
@@ -595,6 +596,38 @@ describe("isSidebarToggleShortcut", () => {
         platform: "MacIntel",
         context: { terminalFocus: true },
       }),
+    );
+  });
+});
+
+describe("isThreadGroupsToggleShortcut", () => {
+  it("matches Cmd+G on macOS and Ctrl+G on non-macOS platforms", () => {
+    assert.isTrue(isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true }), "MacIntel"));
+    assert.isTrue(isThreadGroupsToggleShortcut(event({ key: "G", metaKey: true }), "MacIntel"));
+    assert.isTrue(
+      isThreadGroupsToggleShortcut(event({ key: "п", code: "KeyG", metaKey: true }), "MacIntel"),
+    );
+    assert.isTrue(isThreadGroupsToggleShortcut(event({ key: "g", ctrlKey: true }), "Linux x86_64"));
+    assert.isTrue(isThreadGroupsToggleShortcut(event({ key: "g", ctrlKey: true }), "Win32"));
+  });
+
+  it("rejects extra modifiers, wrong platform modifiers, other keys, and non-keydown events", () => {
+    assert.isFalse(
+      isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true, shiftKey: true }), "MacIntel"),
+    );
+    assert.isFalse(
+      isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true, altKey: true }), "MacIntel"),
+    );
+    assert.isFalse(isThreadGroupsToggleShortcut(event({ key: "g", ctrlKey: true }), "MacIntel"));
+    assert.isFalse(
+      isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true, ctrlKey: true }), "MacIntel"),
+    );
+    assert.isFalse(
+      isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true }), "Linux x86_64"),
+    );
+    assert.isFalse(isThreadGroupsToggleShortcut(event({ key: "f", metaKey: true }), "MacIntel"));
+    assert.isFalse(
+      isThreadGroupsToggleShortcut(event({ key: "g", metaKey: true, type: "keyup" }), "MacIntel"),
     );
   });
 });

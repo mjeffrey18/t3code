@@ -1,3 +1,5 @@
+import { DEFAULT_SERVER_SETTINGS, EnvironmentId, type ServerConfig } from "@t3tools/contracts";
+import type { Atom } from "effect/reactivity";
 import { page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -5,21 +7,64 @@ import "~/index.css";
 
 import { act, render, stubGlobal } from "../../test/render";
 import { SidebarFooter, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
-import { __setClientSettingsForTests } from "../hooks/useSettings";
+
+const mockServerState = vi.hoisted(() => ({
+  serverConfigsAtom: null as unknown as Atom.Writable<ReadonlyMap<EnvironmentId, ServerConfig>>,
+}));
 
 vi.mock(import("../state/server"), async (original) => {
-  const actual = await original();
-  const { Atom } = await import("effect/reactivity");
-  const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
+  const [actual, { Atom: ReactivityAtom }, { compileResolvedKeybindingsConfig }] =
+    await Promise.all([
+      original(),
+      import("effect/reactivity"),
+      import("@t3tools/shared/keybindings"),
+    ]);
   const keybindings = compileResolvedKeybindingsConfig([
     { key: "mod+b", command: "sidebar.toggle", when: "!terminalFocus" },
   ]);
-  return { ...actual, primaryServerKeybindingsAtom: Atom.make(keybindings) };
+  mockServerState.serverConfigsAtom = ReactivityAtom.make<ReadonlyMap<EnvironmentId, ServerConfig>>(
+    new Map(),
+  ).pipe(ReactivityAtom.keepAlive);
+  return {
+    ...actual,
+    primaryServerKeybindingsAtom: ReactivityAtom.make(keybindings),
+    environmentServerConfigsAtom: mockServerState.serverConfigsAtom,
+  };
 });
 // The thread list needs live environments; the shortcut lives in the shell around it.
 vi.mock(import("./Sidebar"), () => ({ default: (() => null) as never }));
 
 import { AppSidebarLayout } from "./AppSidebarLayout";
+
+const TEST_ENV_ID = EnvironmentId.make("env-sidebar-shortcut-test");
+
+function setupThreadGroupsShortcutTest(serverThreadGroupsEnabled: boolean): Disposable {
+  localStorage.removeItem("chat_thread_sidebar_open");
+  setThreadGroupsDisplayEnabled(true);
+  useThreadFindStore.setState(CLOSED_THREAD_FIND);
+  appAtomRegistry.set(
+    mockServerState.serverConfigsAtom,
+    new Map([
+      [
+        TEST_ENV_ID,
+        {
+          settings: {
+            ...DEFAULT_SERVER_SETTINGS,
+            threadGroupsEnabled: serverThreadGroupsEnabled,
+          },
+        } as unknown as ServerConfig,
+      ],
+    ]),
+  );
+  return {
+    [Symbol.dispose]() {
+      localStorage.removeItem("chat_thread_sidebar_open");
+      setThreadGroupsDisplayEnabled(true);
+      useThreadFindStore.setState(CLOSED_THREAD_FIND);
+      appAtomRegistry.set(mockServerState.serverConfigsAtom, new Map());
+    },
+  };
+}
 
 describe("sidebar toggle shortcut", () => {
   it("leaves the key to a focused terminal when its rule excludes terminalFocus", async () => {

@@ -22,6 +22,7 @@ import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalSt
 import {
   isRichTextBoldShortcut,
   isSidebarToggleShortcut,
+  isThreadGroupsToggleShortcut,
   resolveShortcutCommand,
   shortcutLabelForCommand,
 } from "../keybindings";
@@ -33,7 +34,9 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { readPagePanelRef } from "../state/pagePanel";
+import { readAnyEnvironmentThreadGroupsEnabled } from "../state/entities";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { toggleThreadGroupsDisplayEnabled } from "../threadGroupsDisplayStore";
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
@@ -41,6 +44,7 @@ import {
   usePanelNavigationSuppression,
 } from "../panelAnimations";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
+import { threadFindStoreOf } from "./chat/threadFindStore";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
@@ -71,6 +75,8 @@ import { resolveThreadRouteRef } from "../threadRoutes";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const MACOS_TRAFFIC_LIGHTS_LEFT_INSET = "var(--desktop-window-controls-inset, 90px)";
+const OPEN_MODAL_DIALOG_SELECTOR =
+  ':is([data-slot="dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="command-dialog-popup"]):is([data-open],[data-ending-style])';
 
 function subscribeToViewportWidth(onChange: () => void): () => void {
   window.addEventListener("resize", onChange);
@@ -351,6 +357,24 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         return;
       }
       if (
+        isSidebarVisible &&
+        !event.repeat &&
+        !event.isComposing &&
+        event.keyCode !== 229 &&
+        isThreadGroupsToggleShortcut(event) &&
+        document.querySelector(OPEN_MODAL_DIALOG_SELECTOR) === null &&
+        threadFindStoreOf(window).getState().threadKey === null &&
+        !isTerminalFocused() &&
+        !isCommandPaletteOpen() &&
+        !isModelPickerOpen() &&
+        readAnyEnvironmentThreadGroupsEnabled()
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleThreadGroupsDisplayEnabled();
+        return;
+      }
+      if (
         isRichTextBoldShortcut(event, window.getSelection()) &&
         event.target instanceof HTMLElement &&
         event.target.closest('[data-composer-rich-text="true"]')
@@ -384,7 +408,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       window.removeEventListener("keydown", onKeyDown, true);
       unsubscribe?.();
     };
-  }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+  }, [isSidebarVisible, keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.

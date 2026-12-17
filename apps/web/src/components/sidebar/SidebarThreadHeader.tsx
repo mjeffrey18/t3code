@@ -9,7 +9,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -23,6 +23,7 @@ import {
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
+  showThreadGroupsToggle: boolean;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -42,6 +43,7 @@ export interface SidebarThreadHeaderProps {
 export function SidebarThreadHeader({
   hasProjects,
   projectScope,
+  showThreadGroupsToggle,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -61,6 +63,11 @@ export function SidebarThreadHeader({
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
+  const threadGroupsShortcut = isMacPlatform(navigator.platform) ? "⌘G" : "Ctrl+G";
+  const threadGroupsLabel = threadGroupsDisplayed ? gt`Hide thread groups` : gt`Show thread groups`;
+  const threadGroupsTooltip = threadGroupsDisplayed
+    ? gt`Hide thread groups (${{ shortcut: threadGroupsShortcut }})`
+    : gt`Show thread groups (${{ shortcut: threadGroupsShortcut }})`;
 
   return (
     <div className="isolate flex items-center gap-1">
@@ -94,6 +101,17 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        {showThreadGroupsToggle ? (
+          <SidebarHeaderIconButton
+            label={threadGroupsLabel}
+            tooltip={threadGroupsTooltip}
+            aria-pressed={threadGroupsDisplayed}
+            isActive={threadGroupsDisplayed}
+            onClick={toggleThreadGroupsDisplayEnabled}
+          >
+            <LayersIcon />
+          </SidebarHeaderIconButton>
+        ) : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={
@@ -176,7 +194,7 @@ export function SidebarHeaderIconButton({
   children?: ReactNode;
 } & Omit<
   ComponentProps<typeof SidebarMenuButton>,
-  "children" | "className" | "tooltip" | "isActive" | "aria-label"
+  "children" | "className" | "tooltip" | "aria-label"
 >) {
   return (
     <SharedTooltipTrigger

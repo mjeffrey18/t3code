@@ -2,7 +2,20 @@ import { currentThreadGroup } from "@t3tools/client-runtime/state/thread-groups"
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 
-import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
+import {
+  readServerEnvironmentThreadGroupsEnabled,
+  readUnstrippedThreadGroupById,
+} from "../state/entities";
+
+interface DraftSendGroupReaders {
+  readonly readServerThreadGroupsEnabled: (environmentId: EnvironmentId) => boolean;
+  readonly readUnstrippedGroupById: (groupId: string) => ThreadGroup | null;
+}
+
+const DEFAULT_READERS: DraftSendGroupReaders = {
+  readServerThreadGroupsEnabled: readServerEnvironmentThreadGroupsEnabled,
+  readUnstrippedGroupById: readUnstrippedThreadGroupById,
+};
 
 /**
  * The group a group draft's first send starts its thread in, under the group's current name.
@@ -11,7 +24,8 @@ import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/e
 export function draftSendGroup(
   group: ThreadGroup | undefined,
   environmentId: EnvironmentId,
+  readers: DraftSendGroupReaders = DEFAULT_READERS,
 ): ThreadGroup | undefined {
-  if (!group || !readEnvironmentThreadGroupsEnabled(environmentId)) return undefined;
-  return currentThreadGroup(group, readThreadShells());
+  if (!group || !readers.readServerThreadGroupsEnabled(environmentId)) return undefined;
+  return readers.readUnstrippedGroupById(group.id) ?? group;
 }

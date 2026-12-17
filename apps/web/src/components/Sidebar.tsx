@@ -163,6 +163,7 @@ import {
 import {
   readThreadShell,
   useAllEnvironmentProjectSnapshotsReady,
+  useAnyEnvironmentThreadGroupsEnabled,
   useDelegatedUnderParent,
   useProjects,
   useServerConfigEnvironmentIds,
@@ -1028,6 +1029,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
   const delegatedUnderParent = useDelegatedUnderParent();
+  const anyEnvironmentThreadGroupsEnabled = useAnyEnvironmentThreadGroupsEnabled();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const composerRef = useComposerHandleContext();
@@ -3812,7 +3814,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }}
           >
             <SidebarThreadHeader
-              hasProjects={projects.length > 0 || excludedIds.length > 0}
+              hasProjects={projectGroups.length > 0}
+              showThreadGroupsToggle={anyEnvironmentThreadGroupsEnabled}
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}

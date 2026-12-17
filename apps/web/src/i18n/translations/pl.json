@@ -13977,5 +13977,8 @@
   "a8481f463b42b340": ["Ukryj grupy wątków (", ["shortcut"], ")"],
   "94df7b18eb4600ce": ["Pokaż grupy wątków (", ["shortcut"], ")"],
   "42b53529338ff862": "Use bottom status bar",
-  "661de58142f3222f": "Git actions"
+  "661de58142f3222f": "Git actions",
+  "051a13c8179900fe": "Brak wątków spełniających te kryteria",
+  "9d67576540538403": "Resetuj filtry",
+  "f90f0350d232b28f": "Filtruj wątki"
 }

@@ -278,6 +278,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { useSidebarThreadFilters } from "./sidebar/SidebarThreadFilters";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -1244,11 +1245,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds.size === 0
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
+  const filters = useSidebarThreadFilters(
+    threads,
+    environmentLabelById,
+    providerEntriesByEnvironment,
+    () => {
+      clearSelection();
+      scrollSidebarToTop(sidebarContentRef.current);
+    },
+  );
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? filters.filtered
+      : filters.filtered.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -3818,6 +3828,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               hasProjects={projectGroups.length > 0}
               showThreadGroupsToggle={anyEnvironmentThreadGroupsEnabled}
               threadGroupsShortcut={threadGroupsShortcutLabel(keybindings)}
+              filterMenu={filters.menu}
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}
@@ -3964,7 +3975,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
+              {filters.active ? (
+                <>
+                  <span>
+                    <T>No threads match these filters</T>
+                  </span>
+                  <button
+                    type="button"
+                    className="cursor-pointer text-sidebar-foreground hover:underline"
+                    onClick={filters.reset}
+                  >
+                    <T>Reset filters</T>
+                  </button>
+                </>
+              ) : projects.length === 0 ? (
                 <>
                   <span>
                     <T>No projects yet</T>

@@ -1804,3 +1804,68 @@ describe("sidebar thread project name", () => {
       .toBeInTheDocument();
   });
 });
+
+it("intersects environment and provider filters and resets the sidebar", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const local = project("frontend");
+  const remote = { ...project("backend"), environmentId: EnvironmentId.make("remote") };
+  const projects = [local, remote];
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+    { environmentId: local.environmentId, label: "M01" },
+    { environmentId: remote.environmentId, label: "A01" },
+  ]);
+  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  vi.mocked(useProjects).mockReturnValue(projects);
+  const row = (p: Project, title: string, provider: string) =>
+    makeThreadFixture({
+      environmentId: p.environmentId,
+      projectId: p.id,
+      id: ThreadId.make(title),
+      title,
+      providerInstanceId: ProviderInstanceId.make(provider),
+    });
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    row(local, "Polish sidebar", "Codex"),
+    row(local, "Review styles", "Claude"),
+    row(remote, "Update fixtures", "Codex"),
+    row(remote, "Check tests", "Claude"),
+  ]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: { environmentId: local.environmentId, projectId: local.id },
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef: null,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <div className="flex w-72 min-w-0 flex-col overflow-hidden">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
+    </SidebarProvider>,
+  );
+  const trigger = screen.getByRole("button", { name: "Filter threads" });
+  await userEvent.click(trigger);
+  const option = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
+  for (const name of ["M01", "A01", "Codex", "Claude"])
+    await expect.element(option(name)).toHaveAttribute("aria-checked", "true");
+  await userEvent.click(option("A01"));
+  await userEvent.click(option("Claude"));
+  await expect.element(screen.getByText("Polish sidebar")).toBeVisible();
+  for (const title of ["Review styles", "Update fixtures", "Check tests"])
+    await expect.element(screen.getByText(title)).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(trigger);
+  await userEvent.click(option("Codex"));
+  await expect.element(screen.getByText("No threads match these filters")).toBeVisible();
+  await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
+  await expect.element(screen.getByText("Check tests")).toBeVisible();
+});

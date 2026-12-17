@@ -1,3 +1,4 @@
+import { observeIntersection } from "../../lib/observeIntersection";
 import { useAtomValue } from "@effect/atom-react";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -90,6 +91,7 @@ import {
   resolveMachineLoadSummary,
   resolveStatusBarGitVisibility,
 } from "./ThreadStatusBar.logic";
+import { TaskFolderRetry } from "./TaskFolderRetry";
 import { useThreadDetailsWorkspaceGates } from "./useThreadDetailsWorkspaceGates";
 
 export interface ThreadStatusBarProps extends Omit<
@@ -728,6 +730,20 @@ function StatusBarContextSegment({
 }
 
 function StatusBarMachineLoadSegment({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div
+      className="hidden @2xl/status-bar:flex"
+      ref={(node) => {
+        if (node) return observeIntersection(node, (entry) => setVisible(entry.isIntersecting));
+      }}
+    >
+      {visible ? <VisibleMachineLoad environmentId={environmentId} /> : null}
+    </div>
+  );
+}
+
+function VisibleMachineLoad({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const hiddenThread = use(HiddenThreadContext);
   const documentVisible = useOwnerDocumentVisible();
@@ -760,40 +776,37 @@ function StatusBarMachineLoadSegment({ environmentId }: { readonly environmentId
   }
 
   return (
-    <div className="hidden @2xl/status-bar:flex">
-      <Popover>
-        <PopoverTrigger
-          render={
-            <button
-              type="button"
-              className={cn(STATUS_BAR_BUTTON_CLASS, "gap-2 tabular-nums")}
-              aria-label={gt`Machine load`}
-            >
-              {summary.cpuPercent !== null ? (
-                <span className={toneTextClass(summary.cpuTone)}>
-                  {gt({ context: "machine load status bar label" })`CPU`} {`${summary.cpuPercent}%`}
-                </span>
-              ) : null}
-              {summary.memoryPercent !== null ? (
-                <span className={toneTextClass(summary.memoryTone)}>
-                  {gt({ context: "machine load status bar label" })`Mem`}{" "}
-                  {`${summary.memoryPercent}%`}
-                </span>
-              ) : null}
-              {summary.diskPercent !== null ? (
-                <span className={toneTextClass(summary.diskTone)}>
-                  {gt({ context: "machine load status bar label" })`Disk`}{" "}
-                  {`${summary.diskPercent}%`}
-                </span>
-              ) : null}
-            </button>
-          }
-        />
-        <PopoverPopup side="top" align="end" width="sm" padding="compact">
-          <ThreadDetailsMachineLoad environmentId={environmentId} />
-        </PopoverPopup>
-      </Popover>
-    </div>
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={cn(STATUS_BAR_BUTTON_CLASS, "gap-2 tabular-nums")}
+            aria-label={gt`Machine load`}
+          >
+            {summary.cpuPercent !== null ? (
+              <span className={toneTextClass(summary.cpuTone)}>
+                {gt({ context: "machine load status bar label" })`CPU`} {`${summary.cpuPercent}%`}
+              </span>
+            ) : null}
+            {summary.memoryPercent !== null ? (
+              <span className={toneTextClass(summary.memoryTone)}>
+                {gt({ context: "machine load status bar label" })`Mem`}{" "}
+                {`${summary.memoryPercent}%`}
+              </span>
+            ) : null}
+            {summary.diskPercent !== null ? (
+              <span className={toneTextClass(summary.diskTone)}>
+                {gt({ context: "machine load status bar label" })`Disk`} {`${summary.diskPercent}%`}
+              </span>
+            ) : null}
+          </button>
+        }
+      />
+      <PopoverPopup side="top" align="end" width="sm" padding="compact">
+        <ThreadDetailsMachineLoad environmentId={environmentId} />
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -878,7 +891,7 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
   const gitTrigger = useRef<HTMLButtonElement>(null);
   const [gitPopoverOpen, setGitPopoverOpen] = useState(false);
   const activeThreadRef = scopeThreadRef(props.environmentId, props.threadId);
-  const { project, tracksFolders, taskFolder, folderIsRepo, offersGit } =
+  const { project, tracksFolders, retryTaskFolder, taskFolder, folderIsRepo, offersGit } =
     useThreadDetailsWorkspaceGates({
       environmentId: props.environmentId,
       projectId: props.projectId,
@@ -948,6 +961,7 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             <StatusBarEnvironmentSegment props={props} branchToolbarProps={branchToolbarProps} />
+            {retryTaskFolder ? <TaskFolderRetry retry={retryTaskFolder} /> : null}
             <StatusBarGitSegment
               props={props}
               activeThreadRef={activeThreadRef}

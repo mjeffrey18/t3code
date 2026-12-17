@@ -28,7 +28,7 @@ export function useThreadDetailsWorkspaceGates(input: {
         })
       : null,
   );
-  const taskFolderResolved = !needsTaskFolderCheck || taskFolderQuery.isSuccess;
+  const taskFolderResolved = !needsTaskFolderCheck || taskFolderQuery.data !== null;
   const taskFolder = taskFolderQuery.data?.taskFolder ?? null;
   // A task folder's plain project directory can sit inside someone else's repository;
   // withhold Git until the task-folder check resolves so an enclosing repo never flashes.
@@ -48,6 +48,10 @@ export function useThreadDetailsWorkspaceGates(input: {
     tracksFolders,
     taskFolder,
     refreshTaskFolder: taskFolderQuery.refresh,
+    retryTaskFolder:
+      !taskFolderResolved && taskFolderQuery.error !== null && !taskFolderQuery.isPending
+        ? taskFolderQuery.refresh
+        : null,
     folderIsRepo,
     offersGit,
   };

@@ -4926,6 +4926,7 @@ export default function ChatView(props: ChatViewProps) {
 
         {!embedded && threadDetailsLayout === "bar" ? (
           <ThreadStatusBar
+            key={activeThreadKey}
             {...threadDetailsSharedProps}
             isWorking={isWorking}
             activeSubagentCount={activeSubagentCount}

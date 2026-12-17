@@ -403,8 +403,9 @@ it.each(["project", "scratch", "pending task folder", "plain task folder", "work
             }),
           )
         : undefined;
+    const previous = threadWithHistory("before-pending", 1);
     using _environment = installFakeEnvironment(
-      [thread],
+      kind === "pending task folder" ? [previous, thread] : [thread],
       kind === "scratch" ? { scratchWorkspaceRoot: "/workspace/render" } : {},
     );
     await page.viewport(1400, 900);
@@ -413,21 +414,73 @@ it.each(["project", "scratch", "pending task folder", "plain task folder", "work
       onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     });
     const router = getRouter(
-      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+      createMemoryHistory({
+        initialEntries: [
+          `/${ENVIRONMENT_ID}/${kind === "pending task folder" ? previous.id : thread.id}`,
+        ],
+      }),
     );
     await router.load();
     await using _app = await render(<AppRoot router={router} />, { router: false });
+    if (kind === "pending task folder") {
+      await expect.element(page.getByText(`Answer 0 for ${previous.id}.`)).toBeVisible();
+      await page.getByRole("button", { name: "Quick actions" }).click();
+      await expect.element(page.getByRole("menuitem", { name: "Git actions" })).toBeVisible();
+      await router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
+      await expect
+        .element(page.getByRole("menuitem", { name: "Git actions" }))
+        .not.toBeInTheDocument();
+    }
     await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+    if (kind !== "project" && kind !== "worktree") {
+      await expect
+        .element(page.getByRole("button", { name: "Git actions" }))
+        .not.toBeInTheDocument();
+      await expect
+        .element(page.getByRole("button", { name: /^Branch(:|$)/ }))
+        .not.toBeInTheDocument();
+    }
     await page.getByRole("button", { name: "Quick actions" }).click();
     const git = page.getByRole("menuitem", { name: "Git actions" });
     if (kind === "project" || kind === "worktree") {
       await expect.element(git).toBeVisible();
     } else {
       await expect.element(git).not.toBeInTheDocument();
-      await expect.element(page.getByRole("button", { name: /^Branch:/ })).not.toBeInTheDocument();
     }
   },
 );
+
+it("keeps Git gated until retrying a failed workspace check succeeds", async () => {
+  const thread = {
+    ...threadWithHistory("retry-folder", 1),
+    worktreePath: "/workspace/render/retry",
+  };
+  let failed = true;
+  using _folder = answerRpc(WS_METHODS.workspaceTaskFolder, () =>
+    failed ? Effect.fail(new LaunchRefused()) : Effect.succeed({ taskFolder: null }),
+  );
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(1400, 900);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const retry = page.getByRole("button", { name: "Retry workspace check" });
+  await expect.element(retry).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: /^Branch(:|$)|^Git actions$/ }))
+    .not.toBeInTheDocument();
+  failed = false;
+  await retry.click();
+  await expect.element(retry).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "Quick actions" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Git actions" })).toBeVisible();
+});
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);

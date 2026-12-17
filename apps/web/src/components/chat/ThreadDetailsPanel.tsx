@@ -37,6 +37,7 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Atom from "effect/reactivity/Atom";
 import { useClientSettings } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
+import { TaskFolderRetry } from "./TaskFolderRetry";
 import { useThreadDetailsWorkspaceGates } from "./useThreadDetailsWorkspaceGates";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
@@ -113,15 +114,22 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
-  const { project, tracksFolders, taskFolder, refreshTaskFolder, folderIsRepo, offersGit } =
-    useThreadDetailsWorkspaceGates({
-      environmentId: props.environmentId,
-      projectId: props.projectId,
-      worktreePath: props.worktreePath,
-      isServerThread: props.isServerThread,
-      gitCwd: props.gitCwd,
-      isGitRepo: props.isGitRepo,
-    });
+  const {
+    project,
+    tracksFolders,
+    retryTaskFolder,
+    taskFolder,
+    refreshTaskFolder,
+    folderIsRepo,
+    offersGit,
+  } = useThreadDetailsWorkspaceGates({
+    environmentId: props.environmentId,
+    projectId: props.projectId,
+    worktreePath: props.worktreePath,
+    isServerThread: props.isServerThread,
+    gitCwd: props.gitCwd,
+    isGitRepo: props.isGitRepo,
+  });
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -337,7 +345,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
-              <ThreadDetailsBlocks order={order} blocks={blocks} />
+              {retryTaskFolder ? <TaskFolderRetry retry={retryTaskFolder} /> : null}
+              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}

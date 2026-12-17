@@ -1882,14 +1882,14 @@ it("intersects environment and provider filters and resets the sidebar", async (
       </div>
     </SidebarProvider>,
   );
-  const trigger = screen.getByRole("button", { name: "Filter threads" });
+  const trigger = screen.getByRole("button", { name: /^Filter threads/ });
   await userEvent.click(trigger);
   const option = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
   for (const name of ["M01", "A01", "Codex", "Claude", "Pi"])
     await expect.element(option(name)).toHaveAttribute("aria-checked", "true");
   await userEvent.click(option("A01"));
   await userEvent.click(option("Claude"));
-  await expect.element(trigger).toHaveAttribute("aria-pressed", "true");
+  await expect.element(trigger).toHaveAttribute("aria-label", "Filter threads (active)");
   await expect.element(screen.getByText("Polish sidebar")).toBeVisible();
   await expect.element(screen.getByText("Check layout")).toBeVisible();
   expect(vi.mocked(shelfHooks.useOlderSettledShelf).mock.lastCall?.[0].visibleCount).toBe(0);
@@ -1910,7 +1910,7 @@ it("intersects environment and provider filters and resets the sidebar", async (
   ]) {
     await expect.element(screen.getByText(title)).toBeVisible();
   }
-  await expect.element(trigger).toHaveAttribute("aria-pressed", "false");
+  await expect.element(trigger).toHaveAttribute("aria-label", "Filter threads");
   await userEvent.click(trigger);
   await userEvent.click(option("A01"));
   await userEvent.click(option("M01"));

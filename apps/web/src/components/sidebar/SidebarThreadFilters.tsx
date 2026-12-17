@@ -1,5 +1,9 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import {
+  PROVIDER_DISPLAY_NAMES,
+  type ProviderDriverKind,
+  type EnvironmentId,
+} from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { ListFilterIcon } from "lucide-react";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
@@ -25,7 +29,15 @@ const ALL: Filters = { environments: [], providers: [] };
 type Entries = ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>;
 
 function providerKey(id: string, entry: SidebarProviderEntry | undefined) {
-  return JSON.stringify([id, entry?.driverKind, entry?.displayName]);
+  return JSON.stringify([id, entry?.driverKind ?? id, providerName(id, entry)]);
+}
+
+function providerName(id: string, entry: SidebarProviderEntry | undefined) {
+  return (
+    entry?.displayName ??
+    PROVIDER_DISPLAY_NAMES[id as ProviderDriverKind] ??
+    id.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase())
+  );
 }
 
 export function providerOptions(
@@ -41,9 +53,7 @@ export function providerOptions(
     if (existing) existing.locations.add(location);
     else
       options.set(key, {
-        name:
-          entry?.displayName ??
-          id.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()),
+        name: providerName(id, entry),
         id,
         locations: new Set([location]),
       });
@@ -84,21 +94,22 @@ export function useSidebarThreadFilters(
 ) {
   const gt = useGT();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+
   const [excluded, setExcluded] = useState(ALL);
   const pending = excluded.environments.length + excluded.providers.length > 0;
-  const visible =
-    open || pending ? filterVisibleThreadListThreads(threads, { delegatedUnderParent }) : [];
-  const machines = new Map<string, string>(environments);
-  for (const { environmentId } of visible) {
-    if (!machines.has(environmentId)) machines.set(environmentId, environmentId);
+  function options() {
+    const visible = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
+    const machines = new Map<string, string>(environments);
+    for (const { environmentId } of visible) {
+      if (!machines.has(environmentId)) machines.set(environmentId, environmentId);
+    }
+    return { machines, providers: providerOptions(entries, machines, visible) };
   }
-  const providers =
-    open || pending ? providerOptions(entries, machines, visible) : new Map<string, string>();
-  const providerFilter = excluded.providers.some((id) => providers.has(id));
-  const active = providerFilter || excluded.environments.some((id) => machines.has(id));
+  const available = pending ? options() : null;
+  const providerFilter = excluded.providers.some((id) => available?.providers.has(id));
+  const active = providerFilter || excluded.environments.some((id) => available?.machines.has(id));
   const filtered = active
-    ? visible.filter((thread) => {
+    ? threads.filter((thread) => {
         if (excluded.environments.includes(thread.environmentId)) return false;
         const id = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
         return (
@@ -111,6 +122,60 @@ export function useSidebarThreadFilters(
     onChange();
     setExcluded(next);
   }
+  return {
+    active,
+    filtered,
+    providerFilter,
+    excludedEnvironments: excluded.environments,
+    reset: () => {
+      update(ALL);
+      trigger.current?.focus();
+    },
+    menu: (
+      <Menu>
+        <MenuTrigger
+          render={
+            <SidebarHeaderIconButton
+              ref={trigger}
+              label={active ? gt`Filter threads (active)` : gt`Filter threads`}
+              isActive={active}
+            />
+          }
+        >
+          <ListFilterIcon />
+          {active ? (
+            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
+          ) : null}
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <FilterChoices
+            options={() => available ?? options()}
+            excluded={excluded}
+            update={update}
+          />
+          <MenuSeparator />
+          <MenuItem disabled={!active} onClick={() => update(ALL)}>
+            <MenuItemLabel>
+              <T>Reset filters</T>
+            </MenuItemLabel>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    ),
+  };
+}
+
+function FilterChoices({
+  options,
+  excluded,
+  update,
+}: {
+  options: () => { machines: ReadonlyMap<string, string>; providers: ReadonlyMap<string, string> };
+  excluded: Filters;
+  update: (next: Filters) => void;
+}) {
+  const gt = useGT();
+  const { machines, providers } = options();
   function section(field: keyof Filters, label: string, options: ReadonlyMap<string, string>) {
     const omitted = excluded[field];
     return (
@@ -136,44 +201,11 @@ export function useSidebarThreadFilters(
       </MenuGroup>
     );
   }
-  return {
-    active,
-    filtered,
-    providerFilter,
-    excludedEnvironments: excluded.environments,
-    reset: () => {
-      update(ALL);
-      trigger.current?.focus();
-    },
-    menu: (
-      <Menu open={open} onOpenChange={setOpen}>
-        <MenuTrigger
-          render={
-            <SidebarHeaderIconButton
-              ref={trigger}
-              aria-pressed={active}
-              label={gt`Filter threads`}
-              isActive={active}
-            />
-          }
-        >
-          <ListFilterIcon />
-          {active ? (
-            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-          ) : null}
-        </MenuTrigger>
-        <MenuPopup align="end">
-          {section("environments", gt`Environment`, machines)}
-          <MenuSeparator />
-          {section("providers", gt`Provider`, providers)}
-          <MenuSeparator />
-          <MenuItem disabled={!active} onClick={() => update(ALL)}>
-            <MenuItemLabel>
-              <T>Reset filters</T>
-            </MenuItemLabel>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-    ),
-  };
+  return (
+    <>
+      {section("environments", gt`Environment`, machines)}
+      <MenuSeparator />
+      {section("providers", gt`Provider`, providers)}
+    </>
+  );
 }

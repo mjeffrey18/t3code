@@ -206,11 +206,11 @@ it("hides sidebar groups without losing the current group name on a draft send",
   }
 });
 
-it("reserves Cmd+G for visible groups outside Find, dialogs and terminals", async () => {
+it.each([true, false])("guards Cmd+G when server thread groups are enabled=%s", async (enabled) => {
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   const thread = threadWithHistory("shortcut", 1);
   using _environment = installFakeEnvironment([thread], {
-    settings: { threadGroupsEnabled: true },
+    settings: { threadGroupsEnabled: enabled },
   });
   await page.viewport(1400, 900);
   __setClientSettingsForTests({
@@ -222,6 +222,16 @@ it("reserves Cmd+G for visible groups outside Find, dialogs and terminals", asyn
   );
   await router.load();
   await using _app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  if (!enabled) {
+    await expect
+      .element(page.getByRole("button", { name: /^(Show|Hide) thread groups$/ }))
+      .not.toBeInTheDocument();
+    const before = readThreadGroupsDisplayEnabled();
+    await userEvent.keyboard("{Meta>}g{/Meta}");
+    expect(readThreadGroupsDisplayEnabled()).toBe(before);
+    return;
+  }
   await expect.element(page.getByRole("button", { name: "Hide thread groups" })).toBeVisible();
   await using controls = await render(
     <>

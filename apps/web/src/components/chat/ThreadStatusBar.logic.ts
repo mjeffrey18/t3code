@@ -50,20 +50,23 @@ export function countActiveSubagents(input: ActiveSubagentCountInput): number {
     knownTaskIds.add(subagent.id);
     if (subagent.childThreadId !== null) knownChildThreadIds.add(subagent.childThreadId);
     if (subagent.nativeTaskRef?.nativeId) knownTaskIds.add(subagent.nativeTaskRef.nativeId);
-    const workflowAgents = subagent.workflow?.agents ?? [];
-    for (const agent of workflowAgents) {
-      if (agent.childThreadId != null) knownChildThreadIds.add(agent.childThreadId as ThreadId);
-    }
-
-    const shellActive =
-      (subagent.childThreadId !== null && activeShellIds.has(subagent.childThreadId)) ||
-      workflowAgents.some(
-        (agent) =>
-          agent.childThreadId != null && activeShellIds.has(agent.childThreadId as ThreadId),
-      );
     const reopened = input.reopenedRemoteTaskIds.has(subagent.id);
     if (reopened) coveredReopenedIds.add(subagent.id);
 
+    let hasActiveMembers = false;
+    for (const agent of subagent.workflow?.agents ?? []) {
+      const childId = agent.childThreadId;
+      if (childId != null) knownChildThreadIds.add(childId);
+      if (agent.state !== "running" && !(childId != null && activeShellIds.has(childId))) continue;
+      activeKeys.add(
+        childId != null ? `thread:${childId}` : `member:${subagent.id}:${agent.index}`,
+      );
+      hasActiveMembers = true;
+    }
+    // The coordinator represents the workflow when no individual workers are visible.
+    if (hasActiveMembers) continue;
+    const shellActive =
+      subagent.childThreadId !== null && activeShellIds.has(subagent.childThreadId);
     if (isOrchestrationV2WorkActive(subagent.status) || shellActive || reopened) {
       const key =
         subagent.childThreadId !== null

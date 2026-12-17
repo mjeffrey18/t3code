@@ -27,7 +27,9 @@ import {
 } from "lucide-react";
 import {
   use,
+  useRef,
   useState,
+  type Ref,
   useSyncExternalStore,
   type ComponentProps,
   type MouseEvent as ReactMouseEvent,
@@ -300,6 +302,7 @@ function StatusBarGitSegment({
   showBranchAndDiff,
   showGitActions,
   branchToolbarProps,
+  triggerRef,
   popoverOpen,
   onPopoverOpenChange,
 }: {
@@ -312,6 +315,7 @@ function StatusBarGitSegment({
     ComponentProps<typeof BranchToolbar>,
     "layout" | "panelSection" | "showGitControls"
   >;
+  readonly triggerRef: Ref<HTMLButtonElement>;
   readonly popoverOpen: boolean;
   readonly onPopoverOpenChange: (open: boolean) => void;
 }) {
@@ -352,7 +356,12 @@ function StatusBarGitSegment({
       <Popover open={popoverOpen} onOpenChange={onPopoverOpenChange}>
         <PopoverTrigger
           render={
-            <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Git actions`}>
+            <button
+              ref={triggerRef}
+              type="button"
+              className={STATUS_BAR_BUTTON_CLASS}
+              aria-label={gt`Git actions`}
+            >
               <GitBranchPlusIcon aria-hidden className="size-3 shrink-0" />
               <span>
                 <T>Git</T>
@@ -401,6 +410,7 @@ function StatusBarGitSegment({
             <button
               type="button"
               className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-6 shrink")}
+              ref={triggerRef}
               aria-label={branchAriaLabel}
             >
               <GitBranchIcon aria-hidden className="size-3 shrink-0" />
@@ -865,6 +875,7 @@ function StatusBarServersSegment({
 
 export function ThreadStatusBar(props: ThreadStatusBarProps) {
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
+  const gitTrigger = useRef<HTMLButtonElement>(null);
   const [gitPopoverOpen, setGitPopoverOpen] = useState(false);
   const activeThreadRef = scopeThreadRef(props.environmentId, props.threadId);
   const { project, tracksFolders, taskFolder, folderIsRepo, offersGit } =
@@ -944,6 +955,7 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
               showBranchAndDiff={showBranchAndDiff}
               showGitActions={showGitActions}
               branchToolbarProps={branchToolbarProps}
+              triggerRef={gitTrigger}
               popoverOpen={gitPopoverOpen}
               onPopoverOpenChange={setGitPopoverOpen}
             />
@@ -965,7 +977,14 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
           <StatusBarQuickActionsButton
             props={props}
             showGitActions={showGitActions}
-            onOpenGitActions={() => setGitPopoverOpen(true)}
+            onOpenGitActions={() => {
+              gitTrigger.current?.scrollIntoView({
+                block: "nearest",
+                inline: "nearest",
+                behavior: "instant",
+              });
+              setGitPopoverOpen(true);
+            }}
           />
         </div>
 

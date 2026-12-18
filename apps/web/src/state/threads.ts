@@ -108,15 +108,24 @@ const effectiveThreadGroupsEnabledAtom = Atom.family((environmentId: Environment
   ).pipe(Atom.withLabel(`web-thread-groups-effective:${environmentId}`)),
 );
 
-export const environmentThreadShells = createEnvironmentThreadShellAtoms({
+const shellInputs = {
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   connectionPhaseAtom: environmentPresentations.connectionPhaseAtom,
   snapshotAtom: threadEnvironment.snapshotAtom,
   shellStateAtom: environmentShell.stateValueAtom,
   threadFamilyAtom: threadFamilies.familyAtom,
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
+};
+export const environmentThreadShells = createEnvironmentThreadShellAtoms({
+  ...shellInputs,
   threadGroupsEnabledAtom: effectiveThreadGroupsEnabledAtom,
 });
+// Open dialogs need membership even if another window hides sidebar groups.
+export const dialogThreadShellsAtom = createEnvironmentThreadShellAtoms({
+  ...shellInputs,
+  threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
+}).threadShellsAtom;
+
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

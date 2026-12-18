@@ -668,10 +668,6 @@ const groupedThreadShellsAtom = Atom.make((get) => {
   return members;
 });
 
-export function useGroupedThreadShells() {
-  return useAtomValue(groupedThreadShellsAtom);
-}
-
 export function readThreadGroupMembers(groupId: string) {
   return appAtomRegistry
     .get(groupedThreadShellsAtom)

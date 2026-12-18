@@ -87,19 +87,6 @@ export const startComposerTurn: typeof threadEnvironment.startTurn = {
   },
 };
 
-export function createEffectiveThreadGroupsEnabledAtom(
-  serverThreadGroupsEnabledAtom: (environmentId: EnvironmentId) => Atom.Atom<boolean>,
-) {
-  return Atom.family((environmentId: EnvironmentId) =>
-    Atom.make(
-      (get) =>
-        get(serverThreadGroupsEnabledAtom(environmentId)) && get(threadGroupsDisplayEnabledAtom),
-    ).pipe(Atom.withLabel(`web-thread-groups-effective:${environmentId}`)),
-  );
-}
-
-const effectiveThreadGroupsEnabledAtom = createEffectiveThreadGroupsEnabledAtom(
-  serverEnvironment.threadGroupsEnabledAtom,
 const effectiveThreadGroupsEnabledAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(
     (get) =>
@@ -121,10 +108,10 @@ export const environmentThreadShells = createEnvironmentThreadShellAtoms({
   threadGroupsEnabledAtom: effectiveThreadGroupsEnabledAtom,
 });
 // Open dialogs need membership even if another window hides sidebar groups.
-export const dialogThreadShellsAtom = createEnvironmentThreadShellAtoms({
+export const dialogThreadShells = createEnvironmentThreadShellAtoms({
   ...shellInputs,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
-}).threadShellsAtom;
+});
 
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,

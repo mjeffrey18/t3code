@@ -215,7 +215,10 @@ export function resolveChatCanvasModel({
       measurements,
       preview,
       cardWaitsForTransition:
-        !forcePopover && detailsCardInlineOpen && threadRef !== null && preferredDetailsCard === null,
+        !forcePopover &&
+        detailsCardInlineOpen &&
+        threadRef !== null &&
+        preferredDetailsCard === null,
     },
   );
   // A closed card reports the presentation it would open in; otherwise opening it under a

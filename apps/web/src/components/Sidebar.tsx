@@ -538,6 +538,7 @@ function routeThreadOnly(
 function useSidebarThreads(input: {
   readonly excludedEnvironments: readonly string[];
   readonly providerFilter: boolean;
+  readonly allThreads: readonly EnvironmentThreadShell[];
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlySet<EnvironmentId>;
@@ -721,6 +722,11 @@ function useSidebarThreads(input: {
           ],
     settledVisibleCount,
     settledCount,
+    hasOlderFiltered:
+      input.providerFilter &&
+      (olderSettledShelf.failed ||
+        olderSettledShelf.loading ||
+        (olderSettledShelf.canLoadMore && olderSettledShelf.unloadedCount(input.allThreads) > 0)),
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
@@ -1511,6 +1517,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     searchableThreads,
     settledVisibleCount,
     settledCount,
+    hasOlderFiltered,
     olderSettledShelf,
     olderSettledFailed,
     hiddenSettledCount,
@@ -1537,6 +1544,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarThreads({
     excludedEnvironments: filters.excludedEnvironments,
     providerFilter: filters.providerFilter,
+    allThreads: threads,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -2518,6 +2526,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         event.activatorEvent instanceof PointerEvent ? event.activatorEvent.clientY : null,
     });
   };
+  const loadFilteredPage =
+    hasOlderFiltered && hiddenSettledCount === 0 && (settledCount === 0 || settledShelfExpanded);
   const hasProjectFolders = projectFolders !== null && projectFolders.length > 0;
   // Subscribe to draft content only when an otherwise empty sidebar could toggle its empty state.
   const canShowEmptyState =
@@ -3836,7 +3846,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             }}
           >
             <SidebarThreadHeader
-              hasProjects={projectGroups.length > 0}
+              hasProjects={projects.length > 0 || excludedIds.length > 0}
               showThreadGroupsToggle={anyEnvironmentThreadGroupsEnabled}
               threadGroupsShortcut={threadGroupsShortcutLabel(keybindings)}
               filterMenu={filters.menu}
@@ -3989,7 +3999,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               {filters.active && settledCount === 0 ? (
                 <>
                   <span>
-                    <T>No threads match these filters</T>
+                    {hasOlderFiltered ? (
+                      gt`No loaded threads match these filters`
+                    ) : (
+                      <T>No threads match these filters</T>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -4505,7 +4519,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     }
                     return items;
                   })()}
-                  {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  {(settledShelfExpanded && hiddenSettledCount > 0) || loadFilteredPage ? (
                     <li className="list-none">
                       <button
                         type="button"
@@ -4514,6 +4528,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         aria-disabled={olderSettledShelf.loading}
                         onClick={() => {
                           if (olderSettledShelf.loading) return;
+                          if (loadFilteredPage && !olderSettledShelf.failed) {
+                            if (!settledShelfExpanded) toggleSettledShelf();
+                            olderSettledShelf.loadNextPage();
+                            return;
+                          }
                           olderSettledShelf.retry();
                           // A failed page was already counted when it was first asked for.
                           if (!olderSettledFailed) showMoreSettled();
@@ -4526,18 +4545,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? gt`Loading`
                           : olderSettledFailed
                             ? gt`Could not load older threads. Retry`
-                            : gt`${plural(
-                                {
-                                  count: Math.min(
-                                    hiddenSettledCount,
-                                    THREAD_LIST_SETTLED_PAGE_COUNT,
-                                  ),
-                                },
-                                {
-                                  one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                  other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
-                                },
-                              )}`}
+                            : loadFilteredPage
+                              ? gt`Load older threads`
+                              : gt`${plural(
+                                  {
+                                    count: Math.min(
+                                      hiddenSettledCount,
+                                      THREAD_LIST_SETTLED_PAGE_COUNT,
+                                    ),
+                                  },
+                                  {
+                                    one: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                    other: part`Show ${{ count: Math.min(hiddenSettledCount, THREAD_LIST_SETTLED_PAGE_COUNT) }} more`,
+                                  },
+                                )}`}
                       </button>
                     </li>
                   ) : null}

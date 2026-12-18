@@ -1,9 +1,9 @@
+import { isConnectedWithConfig } from "../components/settings/scopedSettings";
 import type * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { msg } from "gt-react";
-import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
-import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
+import { delegatedChildIsWorking, presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -46,7 +46,12 @@ import {
   allEnvironmentProjectSnapshotsReadyAtom,
   allEnvironmentShellsBootstrappedAtom,
 } from "./shell";
-import { environmentThreadDetails, environmentThreadShells, threadFamilies } from "./threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadFamilies,
+  threadEnvironment,
+} from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
 import { translatableError } from "@t3tools/client-runtime/errors";
 import {
@@ -626,8 +631,6 @@ export function useEnvironmentSupportsReviewFileGroups(environmentId: Environmen
   );
 }
 
-/** Whether the environment's Labs → Thread groups setting is on. */
-export function readEnvironmentThreadGroupsEnabled(environmentId: EnvironmentId): boolean {
 const anyEnvironmentThreadGroupsEnabledAtom = Atom.make((get): boolean => {
   for (const presentation of get(environmentPresentations.presentationsAtom).values()) {
     if (

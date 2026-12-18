@@ -13422,5 +13422,7 @@
   "9d67576540538403": "Filter zurücksetzen",
   "f90f0350d232b28f": "Threads filtern",
   "b4fc86470d58f84c": "Threads filtern (aktiv)",
-  "ddfc490b0e05e3c9": "Arbeitsbereich erneut prüfen"
+  "ddfc490b0e05e3c9": "Arbeitsbereich erneut prüfen",
+  "41841d6691e46de0": "Kein geladener Thread entspricht diesen Filtern",
+  "b5c742f17013d6f4": "Ältere Threads laden"
 }

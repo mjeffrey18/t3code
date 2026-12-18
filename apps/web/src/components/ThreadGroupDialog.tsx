@@ -20,8 +20,8 @@ import { create } from "zustand";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readEnvironmentThreadGroupsEnabled, readThreadShells } from "../state/entities";
-import { environmentThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
+import { readServerEnvironmentThreadGroupsEnabled } from "../state/entities";
+import { dialogThreadShells, threadEnvironment, threadFamilies } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { textDirection } from "../textDirection";
 import { Button } from "./ui/button";
@@ -80,10 +80,10 @@ export function ungrouped(threads: readonly Thread[]): GroupChange[] {
  * Null when a thread's machine has Thread groups off, so the menu has no group items.
  */
 export function joinableGroups(threads: readonly Thread[]): ThreadGroup[] | null {
-  if (!threads.every((thread) => readEnvironmentThreadGroupsEnabled(thread.environmentId)))
+  if (!threads.every((thread) => readServerEnvironmentThreadGroupsEnabled(thread.environmentId)))
     return null;
   return appAtomRegistry
-    .get(environmentThreadShells.listedThreadGroupsAtom)
+    .get(dialogThreadShells.listedThreadGroupsAtom)
     .filter((group) => threads.some((thread) => thread.group?.id !== group.id));
 }
 
@@ -127,14 +127,14 @@ export function useSetThreadGroups() {
 }
 
 const searchableGroupsAtom = Atom.make((get) =>
-  searchableThreadGroups(get(environmentThreadShells.listedThreadGroupsAtom)),
+  searchableThreadGroups(get(dialogThreadShells.listedThreadGroupsAtom)),
 );
 const EMPTY_SEARCHABLE_GROUPS_ATOM = Atom.make<Atom.Type<typeof searchableGroupsAtom>>([]);
 const ZERO_MEMBER_COUNT_ATOM = Atom.make(0);
 
 const visibleThreadsAtom = Atom.make((get) =>
-  filterVisibleThreadListThreads(get(environmentThreadShells.threadShellsAtom), {
-    delegatedUnderParent: get(environmentThreadShells.delegatedUnderParentAtom),
+  filterVisibleThreadListThreads(get(dialogThreadShells.threadShellsAtom), {
+    delegatedUnderParent: get(dialogThreadShells.delegatedUnderParentAtom),
   }),
 );
 
@@ -203,9 +203,10 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
   const [icon, setIcon] = useState<ThreadGroup["icon"] | null>(() =>
     request.kind === "rename"
       ? (request.group.icon ??
-        readThreadShells().find(
-          (thread) => thread.group?.id === request.group.id && thread.group.icon,
-        )?.group?.icon)
+        appAtomRegistry
+          .get(dialogThreadShells.threadShellsAtom)
+          .find((thread) => thread.group?.id === request.group.id && thread.group.icon)?.group
+          ?.icon)
       : undefined,
   );
   const [busy, setBusy] = useState(false);
@@ -233,7 +234,9 @@ function ThreadGroupDialog({ request, close }: { request: Request; close: () => 
     const targets =
       request.kind === "add"
         ? pendingThreads
-        : readThreadShells().filter((thread) => thread.group?.id === request.group.id);
+        : appAtomRegistry
+            .get(dialogThreadShells.threadShellsAtom)
+            .filter((thread) => thread.group?.id === request.group.id);
     // A thread may move away and back while another server is still saving.
     const attempt = pendingThreadsAtom(
       request.kind === "add" ? targets.map((thread) => ({ thread, conflict: true })) : [],

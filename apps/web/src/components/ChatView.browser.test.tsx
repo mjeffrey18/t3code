@@ -1,3 +1,6 @@
+import { createMemoryHistory } from "@tanstack/react-router";
+import { getRouter } from "~/router";
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import {
   scopeProjectRef,
   scopeThreadRef,
@@ -92,7 +95,7 @@ import {
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
-import { act, stubGlobal } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
 
 const PNG = Uint8Array.from(
   atob(
@@ -167,11 +170,6 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     },
   };
 });
-
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 it("hides sidebar groups without losing the current group name on a draft send", async () => {
   const group = { id: "group-1", name: "Renamed" };

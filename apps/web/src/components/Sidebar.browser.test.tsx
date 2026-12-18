@@ -1,3 +1,4 @@
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import appCss from "../index.css?inline";
 import {
   createMemoryHistory,
@@ -1831,7 +1832,27 @@ it("distinguishes providers that reuse IDs or names across machines", () => {
     ]),
     [],
   );
-  expect([...options.values()].sort()).toEqual(["Claude", "Codex · A01", "Codex · M01"]);
+  expect([...options.values()].map((o) => o.name).sort()).toEqual([
+    "Claude",
+    "Codex · A01",
+    "Codex · M01",
+  ]);
+  const excluded = [...options.values()].find((o) => o.name === "Codex · M01")!.keys;
+  const renamed = providerOptions(
+    new Map(
+      ["local", "remote"].map((machine) => [
+        machine,
+        new Map([["work", entry("work", "Renamed", "codex")]]),
+      ]),
+    ),
+    new Map(),
+    [],
+    excluded,
+  );
+  expect([...renamed.values()].map((o) => [o.name, o.hidden])).toEqual([
+    ["Renamed · local", true],
+    ["Renamed · remote", false],
+  ]);
 });
 
 it("intersects environment and provider filters and resets the sidebar", async () => {
@@ -1864,13 +1885,14 @@ it("intersects environment and provider filters and resets the sidebar", async (
       title,
       providerInstanceId: ProviderInstanceId.make(provider),
     });
-  vi.mocked(useQuietThreadShells).mockReturnValue([
+  const rows = [
     row(local, "Polish sidebar", "Codex"),
     row(local, "Review styles", "Claude"),
     row(remote, "Update fixtures", "Codex"),
     row(remote, "Check tests", "Claude"),
     row(local, "Check layout", "Pi"),
-  ]);
+  ];
+  vi.mocked(useQuietThreadShells).mockReturnValue(rows);
   vi.mocked(useThreadRouteTarget).mockReturnValue(null);
   vi.mocked(useHandleNewThread).mockReturnValue({
     activeDraftThread: null,
@@ -1894,14 +1916,37 @@ it("intersects environment and provider filters and resets the sidebar", async (
     await userEvent.click(page.getByRole("menuitemcheckbox", { name: "A01" }));
     await userEvent.keyboard("{Escape}");
   }
+  {
+    await using restored = await render(sidebar);
+    await expect.element(restored.getByText("Check tests")).not.toBeInTheDocument();
+    await userEvent.click(restored.getByRole("button", { name: /^Filter threads/ }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
+    await userEvent.click(restored.getByRole("button", { name: "Filter threads" }));
+    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Pi" }));
+    await userEvent.keyboard("{Escape}");
+  }
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    ...rows.slice(0, -1),
+    row(local, "New provider", "Other"),
+  ]);
+  {
+    await using changed = await render(sidebar);
+    await expect.element(changed.getByText("New provider")).toBeVisible();
+    await userEvent.click(changed.getByRole("button", { name: "Filter threads" }));
+    await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
+  }
+  vi.mocked(useQuietThreadShells).mockReturnValue(rows);
+  const loadNextPage = vi.fn();
+  const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
+  using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+    ...originalShelf(input),
+    canLoadMore: true,
+    unloadedCount: () => (loadNextPage.mock.calls.length === 0 ? 1 : 0),
+    loadNextPage,
+  }));
   await using screen = await render(sidebar);
   const trigger = screen.getByRole("button", { name: /^Filter threads/ });
-  await expect.element(screen.getByText("Check tests")).not.toBeInTheDocument();
-  await userEvent.click(trigger);
-  await expect
-    .element(page.getByRole("menuitemcheckbox", { name: "A01" }))
-    .toHaveAttribute("aria-checked", "false");
-  await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
+  await expect.element(screen.getByText("Check layout")).toBeVisible();
   await userEvent.click(trigger);
   const option = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
   for (const name of ["M01", "A01", "Codex", "Claude", "Pi"])
@@ -1918,7 +1963,11 @@ it("intersects environment and provider filters and resets the sidebar", async (
   await userEvent.click(trigger);
   await userEvent.click(option("Codex"));
   await userEvent.click(option("Pi"));
-  await expect.element(screen.getByText("No threads match these filters")).toBeVisible();
+  await expect.element(screen.getByText("No loaded threads match these filters")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: "Load older threads" }));
+  expect(loadNextPage).toHaveBeenCalledTimes(1);
+  await userEvent.click(trigger);
   await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
   for (const title of [
     "Check tests",

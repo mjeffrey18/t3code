@@ -60,6 +60,8 @@ const NO_FILE_SCRIPTS: ReadonlyArray<T3ProjectFileScript> = [];
 
 interface ProjectScriptsControlProps {
   displayMode?: "toolbar" | "panel";
+  presentation?: "toolbar" | "items";
+  onRequestMenuClose?: () => void;
   environmentId: EnvironmentId;
   scripts: ReadonlyArray<ProjectScript>;
   fileScripts?: ReadonlyArray<T3ProjectFileScript>;
@@ -79,6 +81,8 @@ interface ProjectScriptsControlProps {
 }
 
 export default function ProjectScriptsControl({
+  presentation,
+  onRequestMenuClose,
   displayMode = "toolbar",
   environmentId,
   scripts,
@@ -124,12 +128,14 @@ export default function ProjectScriptsControl({
   );
 
   const openAddDialog = () => {
+    onRequestMenuClose?.();
     editorRequestIdRef.current += 1;
     setEditorRequest({ scriptId: null, initial: EMPTY_PROJECT_SCRIPT_INPUT });
   };
 
   const openEditDialog = (script: ProjectScript) => {
     editorRequestIdRef.current += 1;
+    onRequestMenuClose?.();
     setActionsMenuOpen({ scripts: false, imports: false });
     setEditorRequest(editorRequestForScript(script, keybindings));
   };
@@ -270,7 +276,9 @@ export default function ProjectScriptsControl({
 
   return (
     <>
-      {primaryScript ? (
+      {presentation === "items" ? (
+        scriptItems
+      ) : primaryScript ? (
         <ActionGroup
           role="group"
           aria-label={gt`Project scripts`}

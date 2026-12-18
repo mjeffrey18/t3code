@@ -13227,5 +13227,7 @@
   "9d67576540538403": "Réinitialiser les filtres",
   "f90f0350d232b28f": "Filtrer les fils",
   "b4fc86470d58f84c": "Filtrer les fils (actif)",
-  "ddfc490b0e05e3c9": "Revérifier l’espace de travail"
+  "ddfc490b0e05e3c9": "Revérifier l’espace de travail",
+  "41841d6691e46de0": "Aucun fil chargé ne correspond à ces filtres",
+  "b5c742f17013d6f4": "Charger les fils plus anciens"
 }

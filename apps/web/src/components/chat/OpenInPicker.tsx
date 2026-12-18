@@ -76,7 +76,7 @@ export const OpenInPicker = memo(function OpenInPicker({
   openInCwdIsFile?: boolean;
   compact?: boolean;
   enableShortcut?: boolean;
-  displayMode?: "toolbar" | "panel";
+  displayMode?: "toolbar" | "panel" | "items";
   fileManagerAction?: FileManagerAction;
 }) {
   const gt = useGT();
@@ -242,6 +242,7 @@ export const OpenInPicker = memo(function OpenInPicker({
     </ThreadDetailsControl>
   );
 
+  if (displayMode === "items") return editorItems;
   return (
     <ActionGroup
       aria-label={gt`Open in editor`}

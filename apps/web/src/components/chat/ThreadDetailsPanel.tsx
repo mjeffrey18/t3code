@@ -33,10 +33,7 @@ import {
   type ThreadDetailsBlockId,
 } from "./threadDetailsItems";
 import { ThreadDetailsBlocks } from "./ThreadDetailsBlocks";
-import { useAtomValue } from "@effect/atom-react";
-import * as Atom from "effect/reactivity/Atom";
 import { useClientSettings } from "../../hooks/useSettings";
-import { serverEnvironment } from "../../state/server";
 import { TaskFolderRetry } from "./TaskFolderRetry";
 import { useThreadDetailsWorkspaceGates } from "./useThreadDetailsWorkspaceGates";
 import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
@@ -98,13 +95,6 @@ interface ThreadDetailsPanelProps extends Pick<
   taskList: TaskListPlan | null;
 }
 
-const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get): string | null | undefined => {
-    const config = get(serverEnvironment.configValueAtom(environmentId));
-    return config == null ? undefined : (config.scratchWorkspaceRoot ?? null);
-  }).pipe(Atom.withLabel(`web-scratch-workspace-root:${environmentId}`)),
-);
-
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
@@ -130,6 +120,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     gitCwd: props.gitCwd,
     isGitRepo: props.isGitRepo,
   });
+  const awaitsNewWorktree =
+    props.offersWorkspaceModes &&
+    (props.forceNewWorktree || (props.envMode === "worktree" && props.worktreePath === null));
+  const showChanges = visible.changes && !awaitsNewWorktree;
   const branchToolbarProps = {
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
@@ -346,7 +340,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               {retryTaskFolder ? <TaskFolderRetry retry={retryTaskFolder} /> : null}
-              <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+              <ThreadDetailsBlocks order={order} blocks={blocks} />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}

@@ -1,11 +1,9 @@
+import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
-  EnvironmentId,
-  NodeId,
-  ProviderDriverKind,
-  ThreadId,
   type HostPressure,
   type HostResourcesSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

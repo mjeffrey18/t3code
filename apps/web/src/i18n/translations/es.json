@@ -13168,5 +13168,7 @@
   "9d67576540538403": "Restablecer filtros",
   "f90f0350d232b28f": "Filtrar hilos",
   "b4fc86470d58f84c": "Filtrar hilos (activo)",
-  "ddfc490b0e05e3c9": "Volver a comprobar el espacio de trabajo"
+  "ddfc490b0e05e3c9": "Volver a comprobar el espacio de trabajo",
+  "41841d6691e46de0": "Ningún hilo cargado coincide con estos filtros",
+  "b5c742f17013d6f4": "Cargar hilos anteriores"
 }

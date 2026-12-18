@@ -1,3 +1,5 @@
+import { useThreadWorkspaceRevision, type ThreadWorkspace } from "../../hooks/useWorkspaceRevision";
+import { shortcutLabelForCommand } from "../../keybindings";
 import { observeIntersection } from "../../lib/observeIntersection";
 import { useAtomValue } from "@effect/atom-react";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
@@ -7,15 +9,13 @@ import {
   revisionedQuery,
 } from "@t3tools/client-runtime/state/revisionedQuery";
 import { visibleThreadPullRequests } from "@t3tools/client-runtime/thread-pull-requests";
-import {
-  resolveEnvironmentMachineKind,
-  type EnvironmentId,
-  type HostResourcesSnapshot,
-  type ScopedThreadRef,
-  type ThreadId,
-  type VcsStatusResult,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type VcsStatusResult } from "@t3tools/contracts/git";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { T, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
@@ -186,7 +186,10 @@ function StatusBarEnvironmentSegment({
           />
           {props.showOpenInPicker ? (
             <OpenInPicker
-              keybindings={props.keybindings}
+              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                props.keybindings,
+                "editor.openFavorite",
+              )}
               environmentId={props.environmentId}
               availableEditors={props.availableEditors}
               openInCwd={props.gitCwd}
@@ -395,7 +398,7 @@ function StatusBarGitSegment({
     envMode: effectiveEnvMode,
     activeWorktreePath,
     activeThreadBranch,
-    currentGitBranch: gitStatus?.isRepo ? gitStatus.refName : undefined,
+    currentGitBranch: gitStatus?.isRepo ? gitStatus.refName : null,
   });
   const isConfirmedDetachedHead = gitStatus?.isRepo === true && gitStatus.refName === null;
   const branchName = resolvedBranch ?? (isConfirmedDetachedHead ? gt`Detached HEAD` : gt`Branch`);
@@ -632,8 +635,11 @@ function StatusBarQuickActionsButton({
       <MenuPopup side="top" align="start" keepMounted>
         {props.showOpenInPicker ? (
           <OpenInPicker
-            presentation="menu"
-            keybindings={props.keybindings}
+            displayMode="items"
+            openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+              props.keybindings,
+              "editor.openFavorite",
+            )}
             environmentId={props.environmentId}
             availableEditors={props.availableEditors}
             openInCwd={props.gitCwd}
@@ -644,7 +650,7 @@ function StatusBarQuickActionsButton({
           <>
             {props.showOpenInPicker ? <MenuSeparator /> : null}
             <ProjectScriptsControl
-              presentation="menu"
+              presentation="items"
               environmentId={props.environmentId}
               scripts={props.activeProjectScripts}
               fileScripts={t3File.scripts}
@@ -687,10 +693,12 @@ function StatusBarQuickActionsButton({
 }
 
 function StatusBarContextSegment({
+  cwd,
   environmentId,
   usage,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly cwd: string | null;
   readonly usage: ThreadDetailsUsageInput;
 }) {
   const gt = useGT();
@@ -717,9 +725,9 @@ function StatusBarContextSegment({
         <div className="flex flex-col gap-1">
           <ThreadDetailsContext usage={usage.contextWindow} />
           <ThreadDetailsUsage
+            cwd={cwd}
             providerInstanceId={usage.providerInstanceId}
             model={usage.model}
-            providers={usage.providers}
             sources={usage.sources}
             environmentId={environmentId}
           />
@@ -886,7 +894,11 @@ function StatusBarServersSegment({
   );
 }
 
-export function ThreadStatusBar(props: ThreadStatusBarProps) {
+export function ThreadStatusBar({
+  workspace,
+  ...rest
+}: Omit<ThreadStatusBarProps, "workspaceMutationId"> & { workspace: ThreadWorkspace }) {
+  const props = { ...rest, workspaceMutationId: useThreadWorkspaceRevision(workspace) };
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
   const gitTrigger = useRef<HTMLButtonElement>(null);
   const [gitPopoverOpen, setGitPopoverOpen] = useState(false);
@@ -1003,7 +1015,11 @@ export function ThreadStatusBar(props: ThreadStatusBarProps) {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          <StatusBarContextSegment environmentId={props.environmentId} usage={props.usage} />
+          <StatusBarContextSegment
+            cwd={props.gitCwd}
+            environmentId={props.environmentId}
+            usage={props.usage}
+          />
           <StatusBarMachineLoadSegment environmentId={props.environmentId} />
           {!props.draftId ? (
             <StatusBarAgentsSegment environmentId={props.environmentId} threadId={props.threadId} />

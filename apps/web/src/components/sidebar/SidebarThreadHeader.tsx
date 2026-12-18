@@ -1,5 +1,9 @@
+import {
+  toggleThreadGroupsDisplayEnabled,
+  useThreadGroupsDisplayEnabled,
+} from "../../threadGroupsDisplayStore";
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { LayersIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -67,6 +71,7 @@ export function SidebarThreadHeader({
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
+  const threadGroupsDisplayed = useThreadGroupsDisplayEnabled();
   const threadGroupsLabel = threadGroupsDisplayed ? gt`Hide thread groups` : gt`Show thread groups`;
   const threadGroupsTooltip = !threadGroupsShortcut
     ? threadGroupsLabel

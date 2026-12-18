@@ -3,18 +3,19 @@ import { isTerminalSubagentStatus } from "@t3tools/client-runtime/state/subagent
 import { isSubagentShellActive } from "@t3tools/client-runtime/state/thread-subagents";
 import {
   isOrchestrationV2WorkActive,
+  type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   worstHostPressureLevel,
   type HostPressure,
   type HostPressureLevel,
   type HostResourcesSnapshot,
-  type NodeId,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
+import { type NodeId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 
-import { percentOf, summarizeHostStorage } from "./ThreadDetailsMachineLoad.logic";
+import { percentOf, summarizeHostStorage } from "@t3tools/client-runtime/host-storage";
 import type { UsageTone } from "./ThreadDetailsUsage";
 
 export interface ActiveSubagentCountInput {

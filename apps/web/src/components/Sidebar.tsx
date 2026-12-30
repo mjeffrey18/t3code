@@ -247,6 +247,7 @@ import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "./Sidebar.snooze";
+import { resolveRecentSnoozes } from "./recentCustomSnoozes";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
@@ -278,7 +279,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
-import { useSidebarThreadFilters } from "./sidebar/SidebarThreadFilters";
+import { SidebarProviderFilter, useSidebarProviderFilter } from "./sidebar/SidebarThreadFilters";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -536,7 +537,6 @@ function routeThreadOnly(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
-  readonly excludedEnvironments: readonly string[];
   readonly providerFilter: boolean;
   readonly allThreads: readonly EnvironmentThreadShell[];
   readonly projectScopeKey: string | null;
@@ -624,9 +624,7 @@ function useSidebarThreads(input: {
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
-      environmentIds: [...serverConfigs.keys()].filter(
-        (id) => !input.excludedEnvironments.includes(id),
-      ),
+      environmentIds: [...serverConfigs.keys()],
       scopedProjectKeys,
     }),
     expanded: settledShelfExpanded,
@@ -1259,7 +1257,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds.size === 0
       ? allThreads
       : allThreads.filter((thread) => !excludedEnvironmentIds.has(thread.environmentId));
-  const filters = useSidebarThreadFilters(
+  const providerFilter = useSidebarProviderFilter(
     threads,
     environmentLabelById,
     providerEntriesByEnvironment,
@@ -1272,8 +1270,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? filters.filtered
-      : filters.filtered.map((thread) =>
+      ? providerFilter.filtered
+      : providerFilter.filtered.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -1542,8 +1540,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
-    excludedEnvironments: filters.excludedEnvironments,
-    providerFilter: filters.providerFilter,
+    providerFilter: providerFilter.active,
     allThreads: threads,
     projectScopeKey,
     scopedProjectKeys,
@@ -3156,6 +3153,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           separatorBefore: snoozePresets.length > 0,
                           disabled: !canOperateThreads(selectedThreads, true),
                         },
+                        ...resolveRecentSnoozes(menuOpenedAt, timestampFormat, messages).map(
+                          (preset, index) => ({
+                            id: `snooze:${preset.id}`,
+                            label: preset.label,
+                            detail: preset.whenLabel,
+                            separatorBefore: index === 0,
+                            disabled: !canOperateThreads(selectedThreads, true),
+                          }),
+                        ),
                       ],
                     },
                   ]
@@ -3500,6 +3506,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
+                recentSnoozes: resolveRecentSnoozes(new Date(), timestampFormat, messages),
                 confirmsDelete: confirmThreadDelete,
               },
               messages,
@@ -3849,13 +3856,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               showThreadGroupsToggle={anyEnvironmentThreadGroupsEnabled}
               threadGroupsShortcut={threadGroupsShortcutLabel(keybindings)}
-              filterMenu={filters.menu}
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}
                   environments={environments}
                   excludedEnvironmentIds={excludedEnvironmentIds}
                   onChangeEnvironmentFilter={changeEnvironmentFilter}
+                  providersFiltered={providerFilter.active}
+                  providerFilter={
+                    <SidebarProviderFilter
+                      options={providerFilter.options}
+                      excluded={providerFilter.excluded}
+                      onChange={providerFilter.update}
+                    />
+                  }
                   scopeGroups={scopeGroups}
                   scopedProjectGroups={scopedProjectGroups}
                   projectScopeKeys={projectScopeKeys}
@@ -3996,7 +4010,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {filters.active && settledCount === 0 ? (
+              {providerFilter.active && settledCount === 0 ? (
                 <>
                   <span>
                     {hasOlderFiltered ? (
@@ -4008,7 +4022,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   <button
                     type="button"
                     className="cursor-pointer text-sidebar-foreground hover:underline"
-                    onClick={filters.reset}
+                    onClick={() => {
+                      providerFilter.update([]);
+                      changeEnvironmentFilter(new Set());
+                      projectScopeTriggerRef.current?.focus();
+                    }}
                   >
                     <T>Reset filters</T>
                   </button>

@@ -26,7 +26,6 @@ import {
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
-  filterMenu: ReactNode;
   projectScope: ReactNode;
   showThreadGroupsToggle: boolean;
   threadGroupsShortcut: string | null;
@@ -48,7 +47,6 @@ export interface SidebarThreadHeaderProps {
 
 export function SidebarThreadHeader({
   hasProjects,
-  filterMenu,
   projectScope,
   showThreadGroupsToggle,
   threadGroupsShortcut,
@@ -110,7 +108,6 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        {filterMenu}
         {hasProjects ? projectScope : null}
         {showThreadGroupsToggle ? (
           <SidebarHeaderIconButton

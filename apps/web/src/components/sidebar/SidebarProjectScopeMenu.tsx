@@ -69,6 +69,8 @@ export interface SidebarProjectScopeMenuProps {
   readonly environments: readonly { environmentId: EnvironmentId; label: string }[];
   readonly excludedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly onChangeEnvironmentFilter: (next: ReadonlySet<EnvironmentId>) => void;
+  readonly providerFilter: ReactNode;
+  readonly providersFiltered: boolean;
   readonly scopeGroups: readonly SidebarProjectSnapshot[];
   readonly scopedProjectGroups: readonly SidebarProjectSnapshot[];
   readonly projectScopeKeys: readonly string[];
@@ -91,6 +93,8 @@ export function SidebarProjectScopeMenu({
   environments,
   excludedEnvironmentIds,
   onChangeEnvironmentFilter,
+  providerFilter,
+  providersFiltered,
   scopeGroups,
   scopedProjectGroups,
   projectScopeKeys,
@@ -127,6 +131,9 @@ export function SidebarProjectScopeMenu({
     scopedProjectGroups.length > 0
       ? gt`Projects: ${{ projects: scopedProjectGroups.map((project) => project.displayName).join(", ") }}`
       : gt`Projects`;
+  const scopeLabel = filtered
+    ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
+    : projectLabel;
   const [menuState, dispatchMenu] = useReducer(reduceSidebarProjectScopeMenuState, {
     open: false,
     query: "",
@@ -274,9 +281,7 @@ export function SidebarProjectScopeMenu({
         render={
           <SidebarHeaderIconButton
             label={
-              filtered
-                ? gt`${{ projects: projectLabel }} · ${{ environments: environmentLabel }}`
-                : projectLabel
+              providersFiltered ? gt`${{ scope: scopeLabel }} · Providers filtered` : scopeLabel
             }
           />
         }
@@ -312,7 +317,7 @@ export function SidebarProjectScopeMenu({
         ) : (
           <ListFilterIcon className="size-4" />
         )}
-        {filtered ? (
+        {filtered || providersFiltered ? (
           <span
             aria-hidden
             className="absolute top-1 right-1 size-1.5 rounded-full bg-warning ring-2 ring-sidebar"
@@ -321,7 +326,7 @@ export function SidebarProjectScopeMenu({
       </ComboboxTrigger>
       {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
       <ComboboxPopup
-        maxHeight={showEnvironmentFilter ? "available" : "default"}
+        maxHeight="available"
         aria-label={gt`Projects`}
         align="start"
         collisionAvoidance={{ side: "flip", align: "shift" }}
@@ -481,17 +486,19 @@ export function SidebarProjectScopeMenu({
             );
           }}
         />
-        {showEnvironmentFilter ? (
-          <SidebarEnvironmentFilter
-            label={environmentLabel}
-            selectedCount={selected.length}
-            environments={environments}
-            excludedEnvironmentIds={excludedEnvironmentIds}
-            machineByEnvironmentId={environmentMachineById}
-            primaryEnvironmentId={primaryEnvironmentId}
-            onChange={onChangeEnvironmentFilter}
-          />
-        ) : null}
+        <div className="max-h-[calc(var(--available-height)-10rem)] shrink-0 overflow-y-auto">
+          {showEnvironmentFilter ? (
+            <SidebarEnvironmentFilter
+              label={environmentLabel}
+              environments={environments}
+              excludedEnvironmentIds={excludedEnvironmentIds}
+              machineByEnvironmentId={environmentMachineById}
+              primaryEnvironmentId={primaryEnvironmentId}
+              onChange={onChangeEnvironmentFilter}
+            />
+          ) : null}
+          {providerFilter}
+        </div>
       </ComboboxPopup>
     </Combobox>
   );

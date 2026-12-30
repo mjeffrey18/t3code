@@ -26,7 +26,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { type ReactElement, memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { flushSync } from "react-dom";
@@ -158,6 +158,7 @@ export interface GitActionsBranchFollower {
 }
 
 interface GitActionsViewProps {
+  menuTrigger?: ReactElement;
   compact?: boolean;
   showActions?: boolean;
   showChanges?: boolean;
@@ -1028,6 +1029,7 @@ function CheckoutGitActionsControl({
   quietUntilWork = false,
   changesBaseRef = null,
   compact = false,
+  menuTrigger,
   showActions = true,
   showChanges = true,
   onOpenChanges,
@@ -1685,7 +1687,34 @@ function CheckoutGitActionsControl({
 
   return (
     <>
-      {!showActions ? null : !isRepo ? (
+      {!showActions ? null : menuTrigger ? (
+        <Menu
+          onOpenChange={(open) => {
+            if (open) requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+          }}
+        >
+          {menuTrigger}
+          <MenuPopup side="top" align="start">
+            {!isRepo ? (
+              <MenuItem
+                disabled={!canWriteSourceControl || initAction.isPending}
+                onClick={initializeGit}
+              >
+                <GitBranchPlusIcon aria-hidden />
+                <MenuItemLabel>
+                  {initAction.isPending ? <T>Initializing...</T> : <T>Initialize Git</T>}
+                </MenuItemLabel>
+              </MenuItem>
+            ) : !gitStatus && !gitStatusError ? (
+              <MenuItem disabled>
+                <MenuItemLabel>{gt`Loading`}</MenuItemLabel>
+              </MenuItem>
+            ) : (
+              gitItems
+            )}
+          </MenuPopup>
+        </Menu>
+      ) : !isRepo ? (
         <ThreadDetailsControl
           size="xs"
           variant="ghost"

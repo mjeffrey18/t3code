@@ -9,6 +9,7 @@ import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import { RecentSnoozeMenuItems } from "../RecentSnoozeMenuItems";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
@@ -580,6 +581,11 @@ function SnoozeMenuButton(props: {
         >
           <T>Custom…</T>
         </MenuItem>
+        <RecentSnoozeMenuItems
+          timestampFormat={timestampFormat}
+          environmentId={environmentId}
+          onSnooze={onSnooze}
+        />
       </MenuPopup>
     </Menu>
   );

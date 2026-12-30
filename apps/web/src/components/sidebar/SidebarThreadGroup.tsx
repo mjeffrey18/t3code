@@ -27,6 +27,7 @@ import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
+import { RecentSnoozeMenuItems } from "../RecentSnoozeMenuItems";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
@@ -582,6 +583,11 @@ export function SidebarThreadGroup(props: {
                 >
                   <T>Custom…</T>
                 </MenuItem>
+                <RecentSnoozeMenuItems
+                  timestampFormat={props.timestampFormat}
+                  environmentId={environmentId}
+                  onSnooze={props.onSnooze}
+                />
               </MenuSubPopup>
             </MenuSub>
           )}

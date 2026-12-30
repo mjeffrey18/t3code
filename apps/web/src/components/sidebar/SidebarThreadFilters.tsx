@@ -2,34 +2,22 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
 import { type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { T, useGT } from "gt-react";
-import { ListFilterIcon } from "lucide-react";
+import { part, plural, useGT } from "gt-react";
+import { BotIcon } from "lucide-react";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import { useRef } from "react";
 import * as Schema from "effect/Schema";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 
-import {
-  Menu,
-  MenuCheckboxItem,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuItemLabel,
-  MenuPopup,
-  MenuSeparator,
-  MenuTrigger,
-} from "../ui/menu";
-import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { SidebarFilterSection } from "./SidebarFilterSection";
 import type { SidebarProviderEntry } from "./SidebarThreadRow";
 
 const FilterSchema = Schema.Struct({
-  environments: Schema.Array(Schema.String),
   providers: Schema.Array(Schema.String),
 });
 type Filters = typeof FilterSchema.Type;
 export const SIDEBAR_FILTERS_KEY = "t3code:custom:sidebar-filters:v1";
-const ALL: Filters = { environments: [], providers: [] };
+const ALL: Filters = { providers: [] };
 
 type Entries = ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>;
 
@@ -49,7 +37,13 @@ function providerName(id: string, entry: SidebarProviderEntry | undefined) {
   );
 }
 
-type ProviderChoice = { name: string; keys: string[]; hidden: boolean; legacy: string };
+type ProviderChoice = {
+  name: string;
+  keys: string[];
+  hidden: boolean;
+  legacy: string;
+  entry: SidebarProviderEntry | undefined;
+};
 
 export function providerOptions(
   entries: Entries,
@@ -66,6 +60,7 @@ export function providerOptions(
       keys: Set<string>;
       legacy: string;
       hidden: boolean;
+      entry: SidebarProviderEntry | undefined;
     }
   >();
   function add(environment: string, id: string, entry: SidebarProviderEntry | undefined) {
@@ -87,6 +82,7 @@ export function providerOptions(
         keys: new Set([stable]),
         legacy,
         hidden,
+        entry,
       });
   }
   for (const [environment, instances] of entries) {
@@ -110,6 +106,7 @@ export function providerOptions(
       keys: [...option.keys],
       hidden: option.hidden,
       legacy: option.legacy,
+      entry: option.entry,
       name:
         duplicates.length === 1
           ? option.name
@@ -119,143 +116,109 @@ export function providerOptions(
   return labels;
 }
 
-export function useSidebarThreadFilters(
+export function useSidebarProviderFilter(
   threads: readonly EnvironmentThreadShell[],
   environments: ReadonlyMap<EnvironmentId, string>,
   entries: Entries,
   delegatedUnderParent: ReadonlySet<string>,
   onChange: () => void,
 ) {
-  const gt = useGT();
-  const trigger = useRef<HTMLButtonElement>(null);
-
-  const [excluded, setExcluded] = useLocalStorage(SIDEBAR_FILTERS_KEY, ALL, FilterSchema);
-  const pending = excluded.environments.length + excluded.providers.length > 0;
+  const [{ providers: excluded }, setExcluded] = useLocalStorage(
+    SIDEBAR_FILTERS_KEY,
+    ALL,
+    FilterSchema,
+  );
   function options() {
     const visible = filterVisibleThreadListThreads(threads, { delegatedUnderParent });
-    const machines = new Map<string, string>(environments);
-    for (const { environmentId } of visible) {
-      if (!machines.has(environmentId)) machines.set(environmentId, environmentId);
-    }
-    return { machines, providers: providerOptions(entries, machines, visible, excluded.providers) };
+    return [...providerOptions(entries, environments, visible, excluded).values()].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
   }
-  const available = pending ? options() : null;
   const hiddenProviders = new Set(
-    [...(available?.providers.values() ?? [])].flatMap((option) =>
-      option.hidden ? option.keys : [],
-    ),
+    excluded.length === 0 ? [] : options().flatMap((option) => (option.hidden ? option.keys : [])),
   );
-  const providerFilter = hiddenProviders.size > 0;
-  const active = providerFilter || excluded.environments.some((id) => available?.machines.has(id));
-  const filtered = active
-    ? threads.filter((thread) => {
-        if (excluded.environments.includes(thread.environmentId)) return false;
-        const id = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
-        return !providerFilter || !hiddenProviders.has(providerKey(thread.environmentId, id));
-      })
-    : threads;
-  function update(next: Filters) {
-    onChange();
-    setExcluded(next);
-  }
+  const active = hiddenProviders.size > 0;
   return {
     active,
-    filtered,
-    providerFilter,
-    excludedEnvironments: excluded.environments,
-    reset: () => {
-      update(ALL);
-      trigger.current?.focus();
+    excluded,
+    options,
+    filtered: active
+      ? threads.filter((thread) => {
+          const id = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
+          return !hiddenProviders.has(providerKey(thread.environmentId, id));
+        })
+      : threads,
+    update: (providers: readonly string[]) => {
+      onChange();
+      setExcluded({ providers });
     },
-    menu: (
-      <Menu>
-        <MenuTrigger
-          render={
-            <SidebarHeaderIconButton
-              ref={trigger}
-              label={active ? gt`Filter threads (active)` : gt`Filter threads`}
-              isActive={active}
-            />
-          }
-        >
-          <ListFilterIcon />
-          {active ? (
-            <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />
-          ) : null}
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <FilterChoices
-            options={() => available ?? options()}
-            excluded={excluded}
-            update={update}
-          />
-          <MenuSeparator />
-          <MenuItem disabled={!pending} onClick={() => update(ALL)}>
-            <MenuItemLabel>
-              <T>Reset filters</T>
-            </MenuItemLabel>
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-    ),
   };
 }
 
-function FilterChoices({
+export function SidebarProviderFilter({
   options,
   excluded,
-  update,
+  onChange,
 }: {
-  options: () => {
-    machines: ReadonlyMap<string, string>;
-    providers: ReturnType<typeof providerOptions>;
-  };
-  excluded: Filters;
-  update: (next: Filters) => void;
+  readonly options: () => readonly ProviderChoice[];
+  readonly excluded: readonly string[];
+  readonly onChange: (excluded: readonly string[]) => void;
 }) {
   const gt = useGT();
-  const { machines, providers } = options();
-  function section(
-    field: keyof Filters,
-    label: string,
-    options: ReadonlyMap<string, string | ProviderChoice>,
-  ) {
-    const omitted = excluded[field];
-    const choices = [...options].map(([key, item]) =>
-      typeof item === "string"
-        ? { key, name: item, keys: [key], hidden: omitted.includes(key), legacy: key }
-        : { key, ...item },
-    );
-    return (
-      <MenuGroup>
-        <MenuGroupLabel>{label}</MenuGroupLabel>
-        {choices
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map(({ key, name, keys, hidden, legacy }) => (
-            <MenuCheckboxItem
-              key={key}
-              closeOnClick={false}
-              checked={!hidden}
-              onCheckedChange={(checked) =>
-                update({
-                  ...excluded,
-                  [field]: checked
-                    ? omitted.filter((value) => value !== legacy && !keys.includes(value))
-                    : [...omitted, ...keys],
-                })
-              }
-            >
-              <MenuItemLabel>{name}</MenuItemLabel>
-            </MenuCheckboxItem>
-          ))}
-      </MenuGroup>
-    );
-  }
+  const choices = options();
+  const selected = choices.filter((choice) => !choice.hidden);
+  const filtered = selected.length < choices.length;
+  if (choices.length < 2 && !filtered) return null;
+  const label = !filtered
+    ? gt`All providers`
+    : selected.length === 0
+      ? gt`No providers`
+      : selected.length === 1
+        ? selected[0]!.name
+        : gt`${plural(
+            { count: selected.length },
+            {
+              one: part`${{ count: selected.length }} providers`,
+              other: part`${{ count: selected.length }} providers`,
+            },
+          )}`;
+
   return (
-    <>
-      {section("environments", gt`Environment`, machines)}
-      <MenuSeparator />
-      {section("providers", gt`Provider`, providers)}
-    </>
+    <SidebarFilterSection
+      icon={<BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+      label={label}
+      groupLabel={gt`Filter providers`}
+      allLabel={gt`All providers`}
+      options={choices.map((choice) => ({
+        key: choice.keys[0]!,
+        label: choice.name,
+        checked: !choice.hidden,
+        icon: choice.entry ? (
+          <ProviderInstanceIcon
+            driverKind={choice.entry.driverKind}
+            displayName={choice.entry.displayName}
+            accentColor={choice.entry.accentColor}
+            acpRegistryAgentId={choice.entry.acpRegistryAgentId}
+            acpRegistryIconUrl={choice.entry.acpRegistryIconUrl}
+            size="compact"
+          />
+        ) : (
+          <BotIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        ),
+      }))}
+      onToggleAll={(checked) =>
+        onChange(
+          checked ? [] : [...new Set([...excluded, ...choices.flatMap((choice) => choice.keys)])],
+        )
+      }
+      onToggle={(key, checked) => {
+        const choice = choices.find((candidate) => candidate.keys[0] === key)!;
+        onChange(
+          checked
+            ? excluded.filter((value) => value !== choice.legacy && !choice.keys.includes(value))
+            : [...excluded, ...choice.keys],
+        );
+      }}
+    />
   );
 }

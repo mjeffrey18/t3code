@@ -54,6 +54,8 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { CustomSnoozeDialogHost } from "./LazyRootDialogs";
+import { RECENT_CUSTOM_SNOOZES_KEY } from "./recentCustomSnoozes";
 import { SIDEBAR_FILTERS_KEY, providerOptions } from "./sidebar/SidebarThreadFilters";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -1868,6 +1870,9 @@ it("intersects environment and provider filters and resets the sidebar", async (
     if (previousFilters === null) localStorage.removeItem(SIDEBAR_FILTERS_KEY);
     else localStorage.setItem(SIDEBAR_FILTERS_KEY, previousFilters);
   });
+  const ui = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  useUiStateStore.setState({ sidebarProjectScopeKeys: [], sidebarExcludedEnvironmentIds: [] });
   const local = project("frontend");
   const remote = { ...project("backend"), environmentId: EnvironmentId.make("remote") };
   const projects = [local, remote];
@@ -1910,30 +1915,30 @@ it("intersects environment and provider filters and resets the sidebar", async (
       </div>
     </SidebarProvider>
   );
+  const option = (name: string) => page.getByRole("checkbox", { name, exact: true });
+  const openFilters = async (screen: Awaited<ReturnType<typeof render>>) => {
+    await userEvent.click(screen.getByRole("combobox", { name: /^Projects/ }));
+    for (const name of ["Filter environments", "Filter providers"]) {
+      if (page.getByRole("group", { name }).query() === null) {
+        const label = name === "Filter environments" ? "All environments" : "All providers";
+        await userEvent.click(page.getByRole("button", { name: label }));
+      }
+    }
+  };
   {
     await using initial = await render(sidebar);
-    await userEvent.click(initial.getByRole("button", { name: "Filter threads" }));
-    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "A01" }));
-    await userEvent.keyboard("{Escape}");
+    await openFilters(initial);
+    await userEvent.click(option("Pi"));
+    await expect.element(initial.getByText("Check layout")).not.toBeInTheDocument();
   }
+  vi.mocked(useQuietThreadShells).mockReturnValue([...rows, row(local, "New provider", "Other")]);
   {
     await using restored = await render(sidebar);
-    await expect.element(restored.getByText("Check tests")).not.toBeInTheDocument();
-    await userEvent.click(restored.getByRole("button", { name: /^Filter threads/ }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
-    await userEvent.click(restored.getByRole("button", { name: "Filter threads" }));
-    await userEvent.click(page.getByRole("menuitemcheckbox", { name: "Pi" }));
-    await userEvent.keyboard("{Escape}");
-  }
-  vi.mocked(useQuietThreadShells).mockReturnValue([
-    ...rows.slice(0, -1),
-    row(local, "New provider", "Other"),
-  ]);
-  {
-    await using changed = await render(sidebar);
-    await expect.element(changed.getByText("New provider")).toBeVisible();
-    await userEvent.click(changed.getByRole("button", { name: "Filter threads" }));
-    await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
+    await expect.element(restored.getByText("New provider")).toBeVisible();
+    await expect.element(restored.getByText("Check layout")).not.toBeInTheDocument();
+    await openFilters(restored);
+    await userEvent.click(option("All providers"));
+    await expect.element(restored.getByText("Check layout")).toBeVisible();
   }
   vi.mocked(useQuietThreadShells).mockReturnValue(rows);
   const loadNextPage = vi.fn();
@@ -1945,52 +1950,73 @@ it("intersects environment and provider filters and resets the sidebar", async (
     loadNextPage,
   }));
   await using screen = await render(sidebar);
-  const trigger = screen.getByRole("button", { name: /^Filter threads/ });
-  await expect.element(screen.getByText("Check layout")).toBeVisible();
-  await userEvent.click(trigger);
-  const option = (name: string) => page.getByRole("menuitemcheckbox", { name, exact: true });
+  const trigger = screen.getByRole("combobox", { name: /^Projects/ });
+  await openFilters(screen);
   for (const name of ["M01", "A01", "Codex", "Claude", "Pi"])
-    await expect.element(option(name)).toHaveAttribute("aria-checked", "true");
+    await expect.element(option(name)).toBeChecked();
   await userEvent.click(option("A01"));
   await userEvent.click(option("Claude"));
-  await expect.element(trigger).toHaveAttribute("aria-label", "Filter threads (active)");
+  await expect
+    .element(trigger)
+    .toHaveAttribute("aria-label", "Projects · M01 · Providers filtered");
   await expect.element(screen.getByText("Polish sidebar")).toBeVisible();
   await expect.element(screen.getByText("Check layout")).toBeVisible();
   expect(vi.mocked(shelfHooks.useOlderSettledShelf).mock.lastCall?.[0].visibleCount).toBe(0);
   for (const title of ["Review styles", "Update fixtures", "Check tests"])
     await expect.element(screen.getByText(title)).not.toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
-  await userEvent.click(trigger);
   await userEvent.click(option("Codex"));
   await userEvent.click(option("Pi"));
-  await expect.element(screen.getByText("No loaded threads match these filters")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "No providers" })).toBeVisible();
   await userEvent.keyboard("{Escape}");
+  await expect.element(screen.getByText("No loaded threads match these filters")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Load older threads" }));
   expect(loadNextPage).toHaveBeenCalledTimes(1);
-  await userEvent.click(trigger);
-  await userEvent.click(page.getByRole("menuitem", { name: "Reset filters" }));
-  for (const title of [
-    "Check tests",
-    "Check layout",
-    "Polish sidebar",
-    "Review styles",
-    "Update fixtures",
-  ]) {
-    await expect.element(screen.getByText(title)).toBeVisible();
-  }
-  await expect.element(trigger).toHaveAttribute("aria-label", "Filter threads");
-  await userEvent.click(trigger);
-  await userEvent.click(option("A01"));
-  await userEvent.click(option("M01"));
-  await userEvent.keyboard("{Escape}");
   await userEvent.click(screen.getByRole("button", { name: "Reset filters" }));
   await expect.element(trigger).toHaveFocus();
+  await expect.element(trigger).toHaveAttribute("aria-label", "Projects");
+  for (const { title } of rows) await expect.element(screen.getByText(title)).toBeVisible();
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await userEvent.fill(search, "Check");
-  await userEvent.click(trigger);
+  await openFilters(screen);
   await userEvent.click(option("Pi"));
   await userEvent.keyboard("{Escape}");
   await expect.element(search).toHaveValue("Check");
   await expect.element(screen.getByText("Check tests")).toBeVisible();
   await expect.element(screen.getByText("Check layout")).not.toBeInTheDocument();
+});
+
+it("offers a custom snooze again below Custom… in the snooze menu", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  localStorage.removeItem(RECENT_CUSTOM_SNOOZES_KEY);
+  stack.defer(() => localStorage.removeItem(RECENT_CUSTOM_SNOOZES_KEY));
+  const local = project("web");
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(local.id, 0)]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([local.environmentId]));
+  stack.defer(() => vi.mocked(useServerConfigEnvironmentIds).mockReset());
+
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      <CustomSnoozeDialogHost />
+    </SidebarProvider>,
+  );
+  const openMenu = async () => {
+    await userEvent.hover(screen.getByText("Thread 0").first());
+    await userEvent.click(screen.getByRole("button", { name: "Snooze thread" }));
+  };
+  await openMenu();
+  await userEvent.click(page.getByRole("menuitem", { name: "Custom…" }));
+  await userEvent.click(page.getByRole("button", { name: "Duration" }));
+  await userEvent.click(page.getByRole("button", { name: "Snooze", exact: true }));
+  await openMenu();
+  const items = () => page.getByRole("menuitem").elements();
+  await expect.poll(() => items().at(-1)?.textContent).toMatch(/^In 2 hours/);
+  expect(items().at(-2)?.textContent).toBe("Custom…");
 });

@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
 import { finishCustomSnooze } from "./customSnoozeDialogStore";
+import { rememberCustomSnooze } from "./recentCustomSnoozes";
 import {
   localSnoozeDate,
   localSnoozeTime,
@@ -78,7 +79,8 @@ export function CustomSnoozeDialog() {
             const unparsed = unparsedAmounts.current.has(amountInputRef.current?.value ?? "");
             // Base UI redisplays the stored amount after blur, so drop it or a second submit reuses it.
             if (unparsed) setAmount("");
-            const snoozedUntil = unparsed ? null : resolveCustomSnooze(input, new Date());
+            const now = new Date();
+            const snoozedUntil = unparsed ? null : resolveCustomSnooze(input, now);
             if (!snoozedUntil) {
               setError(
                 mode === "date"
@@ -87,6 +89,7 @@ export function CustomSnoozeDialog() {
               );
               return;
             }
+            rememberCustomSnooze(input, now);
             finishCustomSnooze({ snoozedUntil });
           }}
         >

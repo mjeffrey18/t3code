@@ -20,7 +20,8 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   BotIcon,
   GitBranchIcon,
-  GitBranchPlusIcon,
+  GitGraphIcon,
+  ZapIcon,
   GlobeIcon,
   PanelRightIcon,
   PlusIcon,
@@ -28,11 +29,10 @@ import {
 } from "lucide-react";
 import {
   use,
-  useRef,
   useState,
-  type Ref,
   useSyncExternalStore,
   type ComponentProps,
+  type ReactNode,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
@@ -304,25 +304,15 @@ function StatusBarGitSegment({
   props,
   activeThreadRef,
   folderIsRepo,
-  showBranchAndDiff,
-  showGitActions,
   branchToolbarProps,
-  triggerRef,
-  popoverOpen,
-  onPopoverOpenChange,
 }: {
   readonly props: ThreadStatusBarProps;
   readonly activeThreadRef: ScopedThreadRef;
   readonly folderIsRepo: boolean;
-  readonly showBranchAndDiff: boolean;
-  readonly showGitActions: boolean;
   readonly branchToolbarProps: Omit<
     ComponentProps<typeof BranchToolbar>,
     "layout" | "panelSection" | "showGitControls"
   >;
-  readonly triggerRef: Ref<HTMLButtonElement>;
-  readonly popoverOpen: boolean;
-  readonly onPopoverOpenChange: (open: boolean) => void;
 }) {
   const gt = useGT();
   const serverThread = useQuietThreadShell(activeThreadRef);
@@ -332,54 +322,13 @@ function StatusBarGitSegment({
       : store.getDraftThreadByRef(activeThreadRef),
   );
   const gitStatusQuery = useEnvironmentQuery(
-    showBranchAndDiff && props.gitCwd !== null
+    props.gitCwd !== null
       ? vcsEnvironment.status({
           environmentId: props.environmentId,
           input: { cwd: props.gitCwd },
         })
       : null,
   );
-
-  if (!showBranchAndDiff && !showGitActions) return null;
-
-  const gitActionsControl =
-    showGitActions && props.gitCwd !== null ? (
-      <GitActionsControl
-        showActions
-        showChanges={false}
-        gitCwd={props.gitCwd}
-        name={props.activeProjectName ?? ""}
-        workspaceMutationId={props.workspaceMutationId}
-        activeThreadRef={activeThreadRef}
-        {...(props.draftId ? { draftId: props.draftId } : {})}
-        {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
-      />
-    ) : null;
-
-  if (!showBranchAndDiff && gitActionsControl !== null) {
-    return (
-      <Popover open={popoverOpen} onOpenChange={onPopoverOpenChange}>
-        <PopoverTrigger
-          render={
-            <button
-              ref={triggerRef}
-              type="button"
-              className={STATUS_BAR_BUTTON_CLASS}
-              aria-label={gt`Git actions`}
-            >
-              <GitBranchPlusIcon aria-hidden className="size-3 shrink-0" />
-              <span>
-                <T>Git</T>
-              </span>
-            </button>
-          }
-        />
-        <PopoverPopup side="top" align="start" width="sm" padding="compact">
-          {gitActionsControl}
-        </PopoverPopup>
-      </Popover>
-    );
-  }
 
   const gitStatus = gitStatusQuery.data ?? null;
   const activeWorktreePath = props.forceNewWorktree
@@ -409,13 +358,12 @@ function StatusBarGitSegment({
 
   return (
     <>
-      <Popover open={popoverOpen} onOpenChange={onPopoverOpenChange}>
+      <Popover>
         <PopoverTrigger
           render={
             <button
               type="button"
               className={cn(STATUS_BAR_BUTTON_CLASS, "min-w-6 shrink")}
-              ref={triggerRef}
               aria-label={branchAriaLabel}
             >
               <GitBranchIcon aria-hidden className="size-3 shrink-0" />
@@ -424,15 +372,12 @@ function StatusBarGitSegment({
           }
         />
         <PopoverPopup side="top" align="start" width="sm" padding="compact">
-          <div className="flex flex-col gap-1">
-            <BranchToolbar
-              layout="panel"
-              panelSection="branch"
-              showGitControls={folderIsRepo}
-              {...branchToolbarProps}
-            />
-            {gitActionsControl}
-          </div>
+          <BranchToolbar
+            layout="panel"
+            panelSection="branch"
+            showGitControls={folderIsRepo}
+            {...branchToolbarProps}
+          />
         </PopoverPopup>
       </Popover>
       {props.gitCwd !== null ? (
@@ -601,94 +546,125 @@ function StatusBarWorkingSegment({
   );
 }
 
-function StatusBarQuickActionsButton({
+function StatusBarMenuTrigger({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <MenuTrigger
+            render={<button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={label} />}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup side="top">{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function StatusBarActions({
   props,
   showGitActions,
-  onOpenGitActions,
+  activeThreadRef,
 }: {
   readonly props: ThreadStatusBarProps;
   readonly showGitActions: boolean;
-  readonly onOpenGitActions: () => void;
+  readonly activeThreadRef: ScopedThreadRef;
 }) {
+  const [scriptsOpen, setScriptsOpen] = useState(false);
   const gt = useGT();
   const t3File = useT3ProjectFileState(
     props.environmentId,
     props.activeProjectScripts !== undefined ? props.gitCwd : null,
   );
-  const showScripts = props.activeProjectScripts !== undefined;
-  const canOpenGitActions = showGitActions && props.gitCwd !== null;
-
   return (
-    <Menu
-      onOpenChange={(open) => {
-        if (open && showScripts) t3File.refresh();
-      }}
-    >
-      <MenuTrigger
-        render={
-          <button type="button" className={STATUS_BAR_BUTTON_CLASS} aria-label={gt`Quick actions`}>
-            <PlusIcon aria-hidden className="size-3.5" />
-          </button>
-        }
-      />
-      {/* Keep mounted so ProjectScriptEditorDialog survives closing the menu on Add/Edit. */}
-      <MenuPopup side="top" align="start" keepMounted>
-        {props.showOpenInPicker ? (
-          <OpenInPicker
-            displayMode="items"
-            openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
-              props.keybindings,
-              "editor.openFavorite",
-            )}
-            environmentId={props.environmentId}
-            availableEditors={props.availableEditors}
-            openInCwd={props.gitCwd}
-            enableShortcut={false}
-          />
-        ) : null}
-        {showScripts && props.activeProjectScripts ? (
-          <>
-            {props.showOpenInPicker ? <MenuSeparator /> : null}
+    <div className="flex shrink-0 items-center gap-0.5">
+      <span aria-hidden className="mr-1 h-3.5 w-px bg-border" />
+      {showGitActions && props.gitCwd !== null ? (
+        <GitActionsControl
+          menuTrigger={
+            <StatusBarMenuTrigger label={gt`Git actions`}>
+              <GitGraphIcon aria-hidden className="size-3.5" />
+            </StatusBarMenuTrigger>
+          }
+          showChanges={false}
+          gitCwd={props.gitCwd}
+          name={props.activeProjectName ?? ""}
+          workspaceMutationId={props.workspaceMutationId}
+          activeThreadRef={activeThreadRef}
+          {...(props.draftId ? { draftId: props.draftId } : {})}
+          {...(props.onOpenChanges ? { onOpenChanges: props.onOpenChanges } : {})}
+        />
+      ) : null}
+      {props.activeProjectScripts ? (
+        <Menu
+          open={scriptsOpen}
+          onOpenChange={(open) => {
+            setScriptsOpen(open);
+            if (open) t3File.refresh();
+          }}
+        >
+          <StatusBarMenuTrigger label={gt`Actions`}>
+            <ZapIcon aria-hidden className="size-3.5" />
+          </StatusBarMenuTrigger>
+          {/* Keep the editor mounted when selecting Add or Edit closes the menu. */}
+          <MenuPopup side="top" align="start" keepMounted>
             <ProjectScriptsControl
               presentation="items"
               environmentId={props.environmentId}
               scripts={props.activeProjectScripts}
               fileScripts={t3File.scripts}
-              onActionsMenuOpen={t3File.refresh}
+              onRequestMenuClose={() => setScriptsOpen(false)}
               preferredScriptId={props.preferredScriptId}
               onRunScript={props.onRunProjectScript}
               onAddScript={props.onAddProjectScript}
               onUpdateScript={props.onUpdateProjectScript}
               onDeleteScript={props.onDeleteProjectScript}
             />
-          </>
-        ) : null}
-        {canOpenGitActions ? (
-          <>
-            {props.showOpenInPicker || showScripts ? <MenuSeparator /> : null}
-            <MenuItem onClick={onOpenGitActions}>
-              <GitBranchIcon aria-hidden />
-              <MenuItemLabel>
-                <T>Git actions</T>
-              </MenuItemLabel>
-            </MenuItem>
-          </>
-        ) : null}
-        {props.showOpenInPicker || showScripts || canOpenGitActions ? <MenuSeparator /> : null}
-        <MenuItem onClick={props.onOpenThreadDetailsPopover}>
-          <SquareMenuIcon aria-hidden />
-          <MenuItemLabel>
-            <T>Open full thread details</T>
-          </MenuItemLabel>
-        </MenuItem>
-        <MenuItem onClick={() => setThreadDetailsLayoutMode("card")}>
-          <PanelRightIcon aria-hidden />
-          <MenuItemLabel>
-            <T>Switch to classic details card</T>
-          </MenuItemLabel>
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      <Menu>
+        <StatusBarMenuTrigger label={gt`Quick actions`}>
+          <PlusIcon aria-hidden className="size-3.5" />
+        </StatusBarMenuTrigger>
+        <MenuPopup side="top" align="start">
+          {props.showOpenInPicker ? (
+            <OpenInPicker
+              displayMode="items"
+              openFavoriteEditorShortcutLabel={shortcutLabelForCommand(
+                props.keybindings,
+                "editor.openFavorite",
+              )}
+              environmentId={props.environmentId}
+              availableEditors={props.availableEditors}
+              openInCwd={props.gitCwd}
+              enableShortcut={false}
+            />
+          ) : null}
+          {props.showOpenInPicker ? <MenuSeparator /> : null}
+          <MenuItem onClick={props.onOpenThreadDetailsPopover}>
+            <SquareMenuIcon aria-hidden />
+            <MenuItemLabel>
+              <T>Open full thread details</T>
+            </MenuItemLabel>
+          </MenuItem>
+          <MenuItem onClick={() => setThreadDetailsLayoutMode("card")}>
+            <PanelRightIcon aria-hidden />
+            <MenuItemLabel>
+              <T>Switch to classic details card</T>
+            </MenuItemLabel>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </div>
   );
 }
 
@@ -900,8 +876,6 @@ export function ThreadStatusBar({
 }: Omit<ThreadStatusBarProps, "workspaceMutationId"> & { workspace: ThreadWorkspace }) {
   const props = { ...rest, workspaceMutationId: useThreadWorkspaceRevision(workspace) };
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
-  const gitTrigger = useRef<HTMLButtonElement>(null);
-  const [gitPopoverOpen, setGitPopoverOpen] = useState(false);
   const activeThreadRef = scopeThreadRef(props.environmentId, props.threadId);
   const { project, tracksFolders, retryTaskFolder, taskFolder, folderIsRepo, offersGit } =
     useThreadDetailsWorkspaceGates({
@@ -974,17 +948,14 @@ export function ThreadStatusBar({
           <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]">
             <StatusBarEnvironmentSegment props={props} branchToolbarProps={branchToolbarProps} />
             {retryTaskFolder ? <TaskFolderRetry retry={retryTaskFolder} /> : null}
-            <StatusBarGitSegment
-              props={props}
-              activeThreadRef={activeThreadRef}
-              folderIsRepo={folderIsRepo}
-              showBranchAndDiff={showBranchAndDiff}
-              showGitActions={showGitActions}
-              branchToolbarProps={branchToolbarProps}
-              triggerRef={gitTrigger}
-              popoverOpen={gitPopoverOpen}
-              onPopoverOpenChange={setGitPopoverOpen}
-            />
+            {showBranchAndDiff ? (
+              <StatusBarGitSegment
+                props={props}
+                activeThreadRef={activeThreadRef}
+                folderIsRepo={folderIsRepo}
+                branchToolbarProps={branchToolbarProps}
+              />
+            ) : null}
             <StatusBarPullRequestSegment
               props={props}
               activeThreadRef={activeThreadRef}
@@ -1000,17 +971,10 @@ export function ThreadStatusBar({
               activeSubagentCount={props.activeSubagentCount}
             />
           </div>
-          <StatusBarQuickActionsButton
+          <StatusBarActions
             props={props}
             showGitActions={showGitActions}
-            onOpenGitActions={() => {
-              gitTrigger.current?.scrollIntoView({
-                block: "nearest",
-                inline: "nearest",
-                behavior: "instant",
-              });
-              setGitPopoverOpen(true);
-            }}
+            activeThreadRef={activeThreadRef}
           />
         </div>
 

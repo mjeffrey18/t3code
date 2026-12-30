@@ -422,12 +422,10 @@ it.each(["project", "scratch", "pending task folder", "plain task folder", "work
     await using _app = await render(<AppRoot router={router} />, { router: false });
     if (kind === "pending task folder") {
       await expect.element(page.getByText(`Answer 0 for ${previous.id}.`)).toBeVisible();
-      await page.getByRole("button", { name: "Quick actions" }).click();
-      await expect.element(page.getByRole("menuitem", { name: "Git actions" })).toBeVisible();
+      await page.getByRole("button", { name: "Git actions" }).click();
+      await expect.element(page.getByRole("menu")).toBeVisible();
       await router.navigate({ to: `/${ENVIRONMENT_ID}/${thread.id}` });
-      await expect
-        .element(page.getByRole("menuitem", { name: "Git actions" }))
-        .not.toBeInTheDocument();
+      await expect.element(page.getByRole("menu")).not.toBeInTheDocument();
     }
     await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
     if (kind !== "project" && kind !== "worktree") {
@@ -438,12 +436,20 @@ it.each(["project", "scratch", "pending task folder", "plain task folder", "work
         .element(page.getByRole("button", { name: /^Branch(:|$)/ }))
         .not.toBeInTheDocument();
     }
-    await page.getByRole("button", { name: "Quick actions" }).click();
-    const git = page.getByRole("menuitem", { name: "Git actions" });
     if (kind === "project" || kind === "worktree") {
-      await expect.element(git).toBeVisible();
-    } else {
-      await expect.element(git).not.toBeInTheDocument();
+      await expect.element(page.getByRole("button", { name: "Git actions" })).toBeVisible();
+    }
+    if (kind === "project") {
+      await page.getByRole("button", { name: "Actions", exact: true }).click();
+      await expect.element(page.getByRole("menuitem", { name: "Add action" })).toBeVisible();
+      await userEvent.keyboard("{Escape}");
+      await page.getByRole("button", { name: "Quick actions" }).click();
+      await expect
+        .element(page.getByRole("menuitem", { name: "Open full thread details" }))
+        .toBeVisible();
+      await expect
+        .element(page.getByRole("menuitem", { name: /Git actions|Add action|Project actions/ }))
+        .not.toBeInTheDocument();
     }
   },
 );
@@ -476,8 +482,7 @@ it("keeps Git gated until retrying a failed workspace check succeeds", async () 
   failed = false;
   await retry.click();
   await expect.element(retry).not.toBeInTheDocument();
-  await page.getByRole("button", { name: "Quick actions" }).click();
-  await expect.element(page.getByRole("menuitem", { name: "Git actions" })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Git actions" })).toBeVisible();
 });
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {

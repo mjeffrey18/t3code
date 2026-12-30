@@ -13,6 +13,7 @@ import { getFormattingLocale } from "../i18n/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { serverEnvironment } from "../state/server";
 import { formatShortTimestamp } from "../timestampFormat";
+import { isRecentSnoozeId, pickRecentSnooze } from "./recentCustomSnoozes";
 import { toastManager } from "./ui/toast";
 
 export { snoozeWakeLabel, type SnoozePreset };
@@ -35,13 +36,16 @@ export function pickSnoozePreset(
   environmentId: EnvironmentId,
   resolve: MessageResolver = mSource,
 ): SnoozePreset | undefined {
-  const picked = pickSharedSnoozePreset({
-    shown,
-    id,
-    now: new Date(),
-    ...snoozeOptions(timestampFormat, environmentId),
-    resolve,
-  });
+  const now = new Date();
+  const picked = isRecentSnoozeId(id)
+    ? pickRecentSnooze(id, now, timestampFormat, resolve)
+    : pickSharedSnoozePreset({
+        shown,
+        id,
+        now,
+        ...snoozeOptions(timestampFormat, environmentId),
+        resolve,
+      });
   if (!picked) {
     toastManager.add({
       type: "warning",
